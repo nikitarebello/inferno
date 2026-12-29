@@ -145,24 +145,24 @@ bool connectWiFi() {
 
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);
-  Serial.printf("[WiFi] Starting connection; configured networks: %d\\n", WIFI_COUNT);
+  Serial.printf("[WiFi] Starting connection; configured networks: %d\n", WIFI_COUNT);
 
   for (int i = 0; i < WIFI_COUNT; ++i) {
     if (!WIFI_SSID[i] || strlen(WIFI_SSID[i]) == 0) {
-      Serial.printf("[WiFi] Network %d has an empty SSID; skipping.\\n", i + 1);
+      Serial.printf("[WiFi] Network %d has an empty SSID; skipping.\n", i + 1);
       continue;
     }
-    Serial.printf("[WiFi] Trying network %d: %s\\n", i + 1, WIFI_SSID[i]);
+    Serial.printf("[WiFi] Trying network %d: %s\n", i + 1, WIFI_SSID[i]);
     WiFi.begin(WIFI_SSID[i], WIFI_PASS[i]);
     uint32_t started = millis();
     while (WiFi.status() != WL_CONNECTED && millis() - started < 8000) {
       delay(100);
     }
     if (WiFi.status() == WL_CONNECTED) {
-      Serial.printf("[WiFi] Connected. IP=%s RSSI=%d dBm\\n", WiFi.localIP().toString().c_str(), WiFi.RSSI());
+      Serial.printf("[WiFi] Connected. IP=%s RSSI=%d dBm\n", WiFi.localIP().toString().c_str(), WiFi.RSSI());
       return true;
     }
-    Serial.printf("[WiFi] Connection timed out; status=%d\\n", (int)WiFi.status());
+    Serial.printf("[WiFi] Connection timed out; status=%d\n", (int)WiFi.status());
     WiFi.disconnect();
     delay(150);
   }
@@ -178,7 +178,7 @@ bool fetchServerPages() {
   HTTPClient http;
   http.setTimeout(10000);
 
-  Serial.printf("[HTTP] GET %s (TLS=%d)\\n", makeUrl("/device/screen").c_str(), (int)USE_TLS);
+  Serial.printf("[HTTP] GET %s (TLS=%d)\n", makeUrl("/device/screen").c_str(), (int)USE_TLS);
   bool started = false;
   if (USE_TLS) {
     secureClient.setCACert(ROOT_CA);
@@ -196,10 +196,18 @@ bool fetchServerPages() {
 
   int status = http.GET();
   if (status != HTTP_CODE_OK) {
-    Serial.printf("GET /device/screen failed: HTTP %d\n", status);
+    if (status < 0) {
+      Serial.printf("[HTTP] Transport/TLS failure %d: %s\n", status, HTTPClient::errorToString(status).c_str());
+    } else {
+      Serial.printf("[HTTP] Server returned HTTP %d\n", status);
+      if (status == 401 || status == 403) Serial.println("[HTTP] DEVICE_TOKEN is missing or does not match the server .env.");
+      if (status == 404) Serial.println("[HTTP] Wrong host/port or path; expected /device/screen on the device API.");
+      if (status >= 500) Serial.println("[HTTP] Device API server error; inspect hp-context-device logs.");
+    }
     http.end();
     return false;
   }
+  Serial.println("[HTTP] Screen endpoint returned HTTP 200.");
 
   JsonDocument doc;
   DeserializationError error = deserializeJson(doc, http.getStream());
@@ -233,7 +241,7 @@ bool fetchServerPages() {
     Serial.println("[JSON] Response contained zero display pages.");
     return false;
   }
-  Serial.printf("[JSON] Loaded %u display pages.\\n", newCount);
+  Serial.printf("[JSON] Loaded %u display pages.\n", newCount);
   pageCount = newCount;
   currentPage %= pageCount;
   serverAvailable = true;
@@ -306,9 +314,9 @@ void setup() {
 
   serverBaseUrl = String(USE_TLS ? "https://" : "http://") +
                   SERVER_HOST + ":" + String(SERVER_PORT);
-  Serial.printf("[CONFIG] Server URL: %s\\n", serverBaseUrl.c_str());
-  Serial.printf("[CONFIG] Device token configured: %s\\n", strlen(DEVICE_TOKEN) >= 24 ? "yes" : "NO/TOO SHORT");
-  Serial.printf("[CONFIG] Wi-Fi networks configured: %d\\n", WIFI_COUNT);
+  Serial.printf("[CONFIG] Server URL: %s\n", serverBaseUrl.c_str());
+  Serial.printf("[CONFIG] Device token configured: %s\n", strlen(DEVICE_TOKEN) >= 24 ? "yes" : "NO/TOO SHORT");
+  Serial.printf("[CONFIG] Wi-Fi networks configured: %d\n", WIFI_COUNT);
 
   WiFi.persistent(false);
   WiFi.setAutoReconnect(true);
@@ -317,7 +325,7 @@ void setup() {
 
   if (wifiWasConnected) refreshFromServer();
   else {
-    Serial.printf("[WiFi] Not connected at startup; status=%d. Will retry.\\n", (int)WiFi.status());
+    Serial.printf("[WiFi] Not connected at startup; status=%d. Will retry.\n", (int)WiFi.status());
     drawMessage("INFERNO", "WiFi connection pending...");
   }
   lastPollAt = millis();
