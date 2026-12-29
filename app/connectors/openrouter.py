@@ -26,7 +26,13 @@ def _post(path: str, body: dict) -> dict:
     return data
 
 
+def _require_free_model(model: str) -> None:
+    if model != "openrouter/free" and not model.endswith(":free"):
+        raise AppError(400, "paid_model_blocked", "Inferno only sends requests to OpenRouter free models.")
+
+
 def chat(model: str, messages: list, tools: list | None = None) -> dict:
+    _require_free_model(model)
     body = {"model": model, "messages": messages, "max_tokens": 4000}
     if tools:
         body["tools"] = tools
@@ -38,7 +44,9 @@ def chat(model: str, messages: list, tools: list | None = None) -> dict:
 
 
 def transcribe(audio: bytes, fmt: str = "wav") -> str:
+    model = get_settings().stt_model
+    _require_free_model(model)
     data = _post("/audio/transcriptions", {
-        "model": get_settings().stt_model,
+        "model": model,
         "input_audio": {"data": base64.b64encode(audio).decode(), "format": fmt}})
     return str(data.get("text", "")).strip()
