@@ -7,3 +7,4 @@ __pycache__/
 credentials.json
 token.json
 firmware/inferno_display/secrets.h
+firmware/esp32_glasses/secrets.h
