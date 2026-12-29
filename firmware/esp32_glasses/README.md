@@ -1,41 +1,64 @@
 # Inferno ESP32-C3 Smart Glasses Firmware
 
-This directory owns the firmware for the ESP32-C3 SuperMini smart-glasses display.
+Firmware for the ESP32-C3 SuperMini and a **0.96-inch 128x64 I2C SSD1306 OLED**. This version is display-only: microphone, audio capture, voice transcription, and WebSocket support are not included.
 
-## Hardware
+## Hardware and wiring
 
 - ESP32-C3 SuperMini
-- 160x80 ST7735 TFT display
-- Two copper touch pads
+- 0.96-inch 128x64 SSD1306 I2C OLED (usually address `0x3C`)
+- Two momentary push buttons
 
-## Arduino IDE setup
+Default wiring:
+
+| Component | ESP32-C3 |
+|---|---|
+| OLED SDA | GPIO 8 |
+| OLED SCL | GPIO 9 |
+| OLED VCC | 3V3 (if supported by your module) |
+| OLED GND | GND |
+| Next button | GPIO 3 to GND |
+| Previous button | GPIO 4 to GND |
+
+Buttons use the ESP32's internal pull-ups. Do not connect a button GPIO to 3.3V; the button should simply short its GPIO to GND when pressed. If your board variant uses different exposed pins, change `BUTTON_NEXT` and `BUTTON_PREVIOUS` in the sketch. Check the pinout of your exact ESP32-C3 board before wiring.
+
+## Arduino IDE
 
 1. Install the Espressif ESP32 board package.
-2. Select **ESP32C3 Dev Module**.
-3. Enable **USB CDC On Boot**.
-4. Install these libraries:
+2. Select **ESP32C3 Dev Module** and enable **USB CDC On Boot** if you use native USB serial.
+3. Install:
    - Adafruit GFX Library
-   - Adafruit ST7735 and ST7789 Library
-   - WebSockets by Markus Sattler
+   - Adafruit SSD1306
    - ArduinoJson 7
-5. Copy `secrets.example.h` to `secrets.h` in this directory.
-6. Fill in the Wi-Fi networks, server hostname/port, TLS setting, and device token.
-7. Open `inferno_glasses.ino` and upload it.
+4. Copy `secrets.example.h` to `secrets.h` in this folder.
+5. Set Wi-Fi, server host/port, TLS, and the device token.
+6. Open `inferno_glasses.ino`, select the board/port, and upload.
 
-Never commit `secrets.h`; it contains local credentials.
+Never commit `secrets.h`.
 
-## Firmware responsibilities
+## Server connection
 
-- Wi-Fi connection and reconnect handling
-- WebSocket connection and heartbeat
-- Display rendering and screen transitions
-- Touch-pad calibration and gesture recognition
-- Home, Agenda, and Focus screens
-- Card lifecycle, dismissal, and snoozing
-- Display sleep/wake behavior
+The firmware uses the existing Inferno HTTP endpoint:
 
-## Server protocol dependency
+- `GET /device/screen`
+- Header: `Authorization: Bearer DEVICE_TOKEN`
 
-The firmware currently expects a WebSocket endpoint at `/ws?token=DEVICE_TOKEN`. It sends a hello message with device ID `glasses1`, receives `card`, `agenda`, and `state` messages, and sends `done` and `snooze` events.
+It expects the JSON response to contain a `pages` array. Each page has a `title` and a `lines` array, matching the current `app/device.py` response.
 
-**Important:** the current Inferno server device API is HTTP-based (`/device/screen` and `/device/voice`), not this WebSocket protocol. This firmware is now stored in the repository, but it will not communicate with the current server until the matching WebSocket server endpoint and message handlers are implemented. Do not treat it as end-to-end tested yet.
+Example configuration:
+- Funnel/Tailscale HTTPS: `SERVER_HOST` is the host name only (no scheme), `SERVER_PORT` is the externally exposed HTTPS port, and `USE_TLS` is `1`.
+- Local HTTP: set `SERVER_HOST` to the server's LAN IP, `SERVER_PORT` to its HTTP port, and `USE_TLS` to `0`.
+
+The supplied `ca_cert.h` is used for TLS verification. Use a trusted certificate chain matching the server hostname. Do not disable certificate verification for an internet-facing connection.
+
+## Controls and behavior
+
+- Tap Next: advance one page.
+- Tap Previous: go back one page.
+- Hold either button: immediately refresh from the server.
+- The device polls every 15 seconds and reconnects to Wi-Fi after connection loss.
+
+The ESP32-C3 has no native capacitive-touch peripheral, so this firmware uses physical push buttons rather than the previous RC touch-pad approach. No microphone pin or audio-related code remains.
+
+## ESP32-C3 resource considerations
+
+The sketch avoids audio buffers and WebSocket stacks, uses a small fixed page/line cache, and performs short HTTPS requests with a 10-second timeout. It uses the ESP32 Arduino core's Wi-Fi, HTTPClient, TLS, and I2C implementations. Actual compile and hardware behavior still depend on the installed ESP32 board-core and library versions and the exact board/display wiring.
