@@ -71,7 +71,6 @@ class Decision(BaseModel):
 class Ask(BaseModel):
     prompt: str = Field(min_length=1, max_length=20000)
     route: Literal["fast", "deep"] = "fast"
-    model: str | None = None  # explicit OpenRouter slug, overrides route
 
 
 @app.get("/health")
@@ -199,7 +198,7 @@ def history(limit: int = 20):
 
 @api.post("/ask")
 def ask(a: Ask):
-    return agent.ask(a.prompt, a.model or a.route)
+    return agent.ask(a.prompt, a.route)
 
 
 app.include_router(api)
