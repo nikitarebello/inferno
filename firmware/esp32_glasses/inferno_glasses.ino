@@ -22,6 +22,7 @@
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
+#include <time.h>
 #include <ArduinoJson.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
@@ -81,6 +82,29 @@ Button previousButton{BUTTON_PREVIOUS, HIGH, HIGH, 0, 0};
 
 String makeUrl(const char *path) {
   return serverBaseUrl + path;
+}
+
+// HTTPS certificate validation requires a real clock. ESP32-C3 boards often
+// boot without a battery-backed RTC, so synchronize UTC over NTP before TLS.
+bool ensureClockSynced() {
+  if (time(nullptr) > 1700000000) return true;
+  Serial.println("[TIME] Clock is not set; syncing UTC with NTP before HTTPS.");
+  configTime(0, 0, "pool.ntp.org", "time.google.com", "time.nist.gov");
+  uint32_t started = millis();
+  while (millis() - started < 15000) {
+    time_t now = time(nullptr);
+    if (now > 1700000000) {
+      struct tm utc;
+      gmtime_r(&now, &utc);
+      Serial.printf("[TIME] Clock synchronized: %04d-%02d-%02d %02d:%02d:%02d UTC\\n",
+                    utc.tm_year + 1900, utc.tm_mon + 1, utc.tm_mday,
+                    utc.tm_hour, utc.tm_min, utc.tm_sec);
+      return true;
+    }
+    delay(250);
+  }
+  Serial.println("[TIME] NTP synchronization failed; HTTPS certificate checks will fail. Check Wi-Fi internet access.");
+  return false;
 }
 
 void drawMessage(const String &title, const String &message, const String &footer = "") {
@@ -171,7 +195,11 @@ bool connectWiFi() {
 }
 
 bool fetchServerPages() {
-  if (WiFi.status() != WL_CONNECTED) return false;
+  if (WiFi.status() != WL_CONNECTED) {
+    Serial.println("[HTTP] Skipping request: Wi-Fi is not connected.");
+    return false;
+  }
+  if (USE_TLS && !ensureClockSynced()) return false;
 
   WiFiClient plainClient;
   WiFiClientSecure secureClient;
