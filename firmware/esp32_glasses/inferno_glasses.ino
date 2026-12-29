@@ -1,17 +1,17 @@
-// Smart glasses HUD v3: ESP32-C3 SuperMini + 0.96" 160x80 ST7735 TFT + 2 copper touch pads.
-// Cards arrive from your Cloudflare "brain" over a WebSocket (see glasses-cloud/).
+// Smart glasses HUD v4: ESP32-C3 SuperMini + 0.96" 160x80 ST7735 + 2 copper touch pads + analog mic.
+// Talks to your inferno server over one WebSocket (cards down, voice up).
 //
 // Libraries: Adafruit GFX Library, Adafruit ST7735 and ST7789 Library, WebSockets (Markus Sattler), ArduinoJson (v7)
-// Needs secrets.h in the same folder. Board: "ESP32C3 Dev Module", USB CDC On Boot: Enabled.
+// Needs secrets.h and ca_cert.h in the same folder.
+// Board: "ESP32C3 Dev Module", USB CDC On Boot: Enabled,
+//        Partition Scheme: Huge APP (3MB No OTA). esp32 core 3.x.
 //
 // GESTURES (pad A = front, pad B = rear)
-//   Swipe A -> B / B -> A : next / previous screen
-//                           ...but on the Focus screen, if the card has more text, swiping SCROLLS it first.
-//                           Reach the end and the next swipe moves on to the next screen.
+//   Swipe A -> B / B -> A : next / previous screen (on Focus, scrolls a long card first)
 //   Tap                   : next card (Home/Focus)  |  next row (Agenda)
-//   Double tap            : DONE - dismiss the shown card for good (Home/Focus)
-//   Long press            : Focus = snooze the card 10 min  |  other screens = sleep the display
-//   A new card wakes the display: urgent (pri 2) jumps to Focus, pri 1 shows on Home.
+//   Double tap            : DONE - on a task card this also completes the task on the server
+//   Long press A          : TALK. Stops after you pause, or tap to send (8 s maximum)
+//   Long press B          : Focus = snooze the card 10 min  |  other screens = sleep the display
 
 #include <Arduino.h>
 #include <SPI.h>
@@ -24,20 +24,28 @@
 #include <Fonts/FreeSansBold9pt7b.h>
 #include "soc/gpio_reg.h"
 #include "soc/soc.h"
+#include <time.h>
+#include "esp_adc/adc_continuous.h"
 #include "secrets.h"
+#include "ca_cert.h"
 
 // ---------------- pins ----------------
 #define TFT_SCK  4
 #define TFT_MOSI 6
 #define TFT_CS   7
-#define TFT_DC   1
+#define TFT_DC   20            // was GPIO1: the mic needs that ADC pin
 #define TFT_RST  0
 #define TFT_BLK  10
 #define PAD_A    3
 #define PAD_B    5
+#define MIC_PIN  1             // GPIO1 = ADC1 channel 1
+#define MIC_CHANNEL ADC_CHANNEL_1
 
 // ---------------- config ----------------
 #define DEBUG_TOUCH 0
+#define MIC_TEST 0             // 1 = show a live mic meter only (no WiFi). Use it to check your wiring.
+const int MIC_GAIN = 8;        // software gain; the server also normalises the volume
+const uint32_t REC_MAX_MS = 8000, REC_SILENCE_MS = 1200, ANSWER_WAIT_MS = 60000;
 const int W = 160, H = 80;
 const bool MIRROR_HUD = false;
 const uint8_t BRIGHTNESS = 180;
@@ -149,6 +157,7 @@ bool updatePad(int idx) {
 #define G_SWIPE_FWD 3
 #define G_SWIPE_BACK 4
 #define G_DOUBLE 5
+#define G_TALK 6
 const uint32_t GHOST_MS = 15;          // two pads touched within this = noise, not a finger
 
 int readGesture() {
@@ -197,7 +206,7 @@ int readGesture() {
       }
     }
     if (cur[i] && !consumed[i] && !longFired[i] && !prev[o] && (now - downAt[i]) > LONG_MS) {
-      longFired[i] = true; waitSecond = false; g = G_LONG;
+      longFired[i] = true; waitSecond = false; g = (i == 0) ? G_TALK : G_LONG;
     }
     prev[i] = cur[i];
   }
@@ -466,6 +475,8 @@ void render(int s, GFXcanvas16 &c) {
   if (s == S_HOME) drawHome(c); else if (s == S_AGENDA) drawAgenda(c); else drawFocus(c);
 }
 
+bool voiceScreen(GFXcanvas16 &c);      // draws the Listening / Thinking screen when active
+
 void flushFrame() {
   if (MIRROR_HUD) for (int y = 0; y < H; y++) {
     uint16_t* row = frame + y * W;
@@ -476,7 +487,10 @@ void flushFrame() {
 
 void drawFrame() {
   uint32_t now = millis();
-  if (trans) {
+  if (voiceScreen(cNew)) {
+    trans = false;
+    memcpy(frame, cNew.getBuffer(), sizeof(frame));
+  } else if (trans) {
     float t = (now - transStart) / (float)TRANSITION_MS;
     if (t >= 1.0f) { t = 1.0f; trans = false; }
     float e = 1.0f - powf(1.0f - t, 3.0f);
@@ -512,6 +526,153 @@ void animateScroll() {                         // ease the text toward its targe
 }
 
 // ======================================================
+// Microphone: ADC + DMA at 32 kHz, averaged down to 16 kHz
+// ======================================================
+adc_continuous_handle_t adc = NULL;
+static uint8_t adcBuf[1024];
+static int16_t pcm[512];                   // one 32 ms packet
+int pcmN = 0;
+float dcLevel = -1;
+int32_t pairSum = 0; int pairN = 0;
+
+enum Voice { V_IDLE, V_LISTEN, V_WAIT };
+Voice voice = V_IDLE;
+uint32_t voiceStart = 0, lastLoud = 0, sampleTotal = 0;
+float noiseFloor = 1e9, level = 0;
+int chunkCount = 0, loudChunks = 0;
+
+void micBegin() {
+  adc_continuous_handle_cfg_t hc = {};
+  hc.max_store_buf_size = 32768;           // about 250 ms, rides out slow network writes
+  hc.conv_frame_size = sizeof(adcBuf);
+  ESP_ERROR_CHECK(adc_continuous_new_handle(&hc, &adc));
+  adc_digi_pattern_config_t pat = {};
+  pat.atten = ADC_ATTEN_DB_12;
+  pat.channel = MIC_CHANNEL;
+  pat.unit = ADC_UNIT_1;
+  pat.bit_width = 12;
+  adc_continuous_config_t cfg = {};
+  cfg.pattern_num = 1;
+  cfg.adc_pattern = &pat;
+  cfg.sample_freq_hz = 32000;
+  cfg.conv_mode = ADC_CONV_SINGLE_UNIT_1;
+  cfg.format = ADC_DIGI_OUTPUT_FORMAT_TYPE2;
+  ESP_ERROR_CHECK(adc_continuous_config(adc, &cfg));
+}
+
+void sendPacket() {
+  float sum = 0;
+  for (int i = 0; i < pcmN; i++) { float v = pcm[i] / (float)MIC_GAIN; sum += v * v; }
+  level = sqrtf(sum / max(1, pcmN));       // RMS in ADC counts
+  uint32_t now = millis();
+  if (chunkCount++ < 10) noiseFloor = min(noiseFloor, level);
+  else if (level > noiseFloor * 2.5f + 8.0f) { loudChunks++; lastLoud = now; }
+  if (wsUp) ws.sendBIN((uint8_t*)pcm, pcmN * 2);
+  pcmN = 0;
+}
+
+// Moves everything waiting in the DMA buffer into packets. Returns false when nothing was waiting.
+bool micPump(bool send) {
+  uint32_t got = 0;
+  if (adc_continuous_read(adc, adcBuf, sizeof(adcBuf), &got, 0) != ESP_OK || got == 0) return false;
+  for (uint32_t i = 0; i < got; i += SOC_ADC_DIGI_RESULT_BYTES) {
+    adc_digi_output_data_t *d = (adc_digi_output_data_t*)&adcBuf[i];
+    if (d->type2.channel != MIC_CHANNEL) continue;
+    pairSum += d->type2.data;
+    if (++pairN < 2) continue;
+    float x = pairSum / 2.0f; pairSum = 0; pairN = 0;
+    if (dcLevel < 0) dcLevel = x;
+    dcLevel += (x - dcLevel) / 256.0f;     // remove the bias voltage
+    int32_t y = (int32_t)((x - dcLevel) * MIC_GAIN);
+    pcm[pcmN++] = (int16_t)constrain(y, -32768, 32767);
+    sampleTotal++;
+    if (pcmN == 512) { if (send) sendPacket(); else pcmN = 0; }
+  }
+  return true;
+}
+
+void showFlash(const String &msg, uint32_t ms) { flashMsg = msg; flashUntil = millis() + ms; dirty = true; }
+
+void startTalking() {
+  if (voice != V_IDLE) return;
+  if (!wsUp) { showFlash("No server", 1500); return; }
+  WiFi.setSleep(false);                    // power saving adds gaps while streaming
+  pcmN = 0; dcLevel = -1; pairSum = 0; pairN = 0; sampleTotal = 0;
+  noiseFloor = 1e9; level = 0; chunkCount = 0; loudChunks = 0;
+  ws.sendTXT("{\"t\":\"audio_start\"}");
+  adc_continuous_start(adc);
+  voice = V_LISTEN; voiceStart = lastLoud = millis(); dirty = true;
+}
+
+void stopTalking(bool send) {
+  if (voice != V_LISTEN) return;
+  for (int i = 0; i < 40 && micPump(send); i++) {}      // drain what is buffered (bounded)
+  adc_continuous_stop(adc);
+  if (send && pcmN) sendPacket();
+  WiFi.setSleep(true);
+  if (!send || !wsUp) { voice = V_IDLE; showFlash("Voice cancelled", 1500); return; }
+  uint32_t ms = max((uint32_t)1, millis() - voiceStart);
+  uint32_t rate = (uint64_t)sampleTotal * 1000 / ms;   // measured, so speech is not sped up or slowed
+  if (rate < 14000 || rate > 18000) rate = 16000;
+  ws.sendTXT(String("{\"t\":\"audio_end\",\"rate\":") + rate + "}");
+  voice = V_WAIT; voiceStart = millis(); dirty = true;
+}
+
+void voiceLoop() {
+  uint32_t now = millis();
+  if (voice == V_LISTEN) {
+    if (!wsUp) { stopTalking(false); return; }
+    for (int i = 0; i < 8 && micPump(true); i++) {}
+    bool paused = loudChunks >= 3 && now - lastLoud > REC_SILENCE_MS;
+    if (paused || now - voiceStart > REC_MAX_MS) stopTalking(true);
+  } else if (voice == V_WAIT && now - voiceStart > ANSWER_WAIT_MS) {
+    voice = V_IDLE; showFlash("No answer", 2500);
+  }
+  if (voice != V_IDLE) lastActivity = now;               // never sleep mid-request
+}
+
+void drawVoice(GFXcanvas16 &c) {
+  c.fillScreen(C_BLACK); c.setFont(NULL); c.setTextSize(1);
+  if (voice == V_LISTEN) {
+    centerText(c, "Listening", 30, C_PHOS, &FreeSansBold9pt7b);
+    int bar = min(W - 20, (int)(level / 4));
+    c.fillRect(10, 44, W - 20, 8, C_FAINT);
+    c.fillRect(10, 44, bar, 8, C_PHOS);
+    c.setTextColor(C_DIM); c.setCursor(44, 64); c.print("tap to send");
+  } else {
+    centerText(c, "Thinking...", 44, C_PHOS, &FreeSansBold9pt7b);
+  }
+}
+
+bool voiceScreen(GFXcanvas16 &c) { if (voice == V_IDLE) return false; drawVoice(c); return true; }
+
+void micTest() {                                         // live meter, never returns
+  adc_continuous_start(adc);
+  uint32_t shown = 0; float lo = 1e9, hi = -1e9, sum = 0; uint32_t n = 0;
+  while (true) {
+    uint32_t got = 0;
+    if (adc_continuous_read(adc, adcBuf, sizeof(adcBuf), &got, 20) == ESP_OK)
+      for (uint32_t i = 0; i < got; i += SOC_ADC_DIGI_RESULT_BYTES) {
+        float v = ((adc_digi_output_data_t*)&adcBuf[i])->type2.data;
+        lo = min(lo, v); hi = max(hi, v); sum += v; n++;
+      }
+    if (millis() - shown > 150 && n) {
+      shown = millis();
+      int mean = sum / n, pp = hi - lo;
+      cNew.fillScreen(C_BLACK); cNew.setFont(NULL); cNew.setTextColor(C_PHOS);
+      cNew.setCursor(4, 4);  cNew.print("MIC TEST");
+      cNew.setCursor(4, 22); cNew.printf("bias  %4d / 4095", mean);
+      cNew.setCursor(4, 34); cNew.printf("swing %4d", pp);
+      cNew.fillRect(4, 52, W - 8, 10, C_FAINT);
+      cNew.fillRect(4, 52, min(W - 8, pp / 6), 10, C_PHOS);
+      tft.drawRGBBitmap(0, 0, cNew.getBuffer(), W, H);
+      Serial.printf("bias=%d swing=%d\n", mean, pp);
+      lo = 1e9; hi = -1e9; sum = 0; n = 0;
+    }
+  }
+}
+
+// ======================================================
 // Network: WiFi (non-blocking) + WebSocket
 // ======================================================
 void sendEvent(const char* type, const String &id, int minutes) {
@@ -538,8 +699,26 @@ void handleMessage(const char* data, size_t len) {
   const char* t = doc["t"] | "";
   if (!strcmp(t, "card")) {
     int pri = doc["pri"] | 1;
-    int idx = addCard(doc["id"] | "", doc["title"] | "", doc["body"] | "", pri, doc["ttl"] | 600);
-    onNewCard(idx, pri);
+    const char* id = doc["id"] | "";
+    bool isNew = findCard(id) < 0;             // an update to a card we hold must not wake the display
+    int idx = addCard(id, doc["title"] | "", doc["body"] | "", pri, doc["ttl"] | 600);
+    if (isNew) {
+      onNewCard(idx, pri);
+      if (!strncmp(id, "ans:", 4)) { sleepAfter = 30000; if (voice == V_WAIT) voice = V_IDLE; }
+    }
+  } else if (!strcmp(t, "sync")) {             // drop cards the server no longer has
+    String shown = cardCount ? cardId[toastIdx % cardCount] : String("");
+    for (int i = cardCount - 1; i >= 0; i--) {
+      bool keep = false;
+      for (JsonVariant v : doc["ids"].as<JsonArray>()) if (cardId[i] == (v | "")) keep = true;
+      if (!keep) removeCardAt(i);
+    }
+    int at = findCard(shown.c_str());
+    if (at >= 0) toastIdx = at;
+  } else if (!strcmp(t, "error")) {
+    if (voice == V_WAIT) voice = V_IDLE;
+    flashMsg = String(doc["msg"] | "Error").substring(0, 22); flashUntil = millis() + 3000;
+    if (asleep) wakeDisplay();
   } else if (!strcmp(t, "agenda")) {
     agendaCount = 0;
     JsonArray items = doc["items"].as<JsonArray>();
@@ -576,15 +755,16 @@ void onWsEvent(WStype_t type, uint8_t* payload, size_t length) {
 }
 
 void startWs() {
-  String path = String("/ws?token=") + DEVICE_TOKEN;
 #if USE_TLS
-  ws.beginSSL(SERVER_HOST, SERVER_PORT, path.c_str());
+  ws.beginSslWithCA(SERVER_HOST, SERVER_PORT, "/ws", ROOT_CA);
 #else
-  ws.begin(SERVER_HOST, SERVER_PORT, path.c_str());
+  ws.begin(SERVER_HOST, SERVER_PORT, "/ws");
 #endif
+  String auth = String("Authorization: Bearer ") + DEVICE_TOKEN;
+  ws.setExtraHeaders(auth.c_str());            // must come after begin()
   ws.onEvent(onWsEvent);
   ws.setReconnectInterval(3000);
-  ws.enableHeartbeat(15000, 3000, 2);
+  ws.enableHeartbeat(15000, 5000, 2);
 }
 
 void wifiLoop() {
@@ -593,8 +773,10 @@ void wifiLoop() {
   bool ok = (WiFi.status() == WL_CONNECTED);
   if (ok != wifiOk) {
     wifiOk = ok; dirty = true; touchHoldoffUntil = millis() + 1500;
-    if (ok) Serial.printf("[wifi] connected to %s, ip %s\n", WiFi.SSID().c_str(), WiFi.localIP().toString().c_str());
-    else Serial.println("[wifi] lost");
+    if (ok) {
+      Serial.printf("[wifi] connected to %s, ip %s\n", WiFi.SSID().c_str(), WiFi.localIP().toString().c_str());
+      configTime(0, 0, "pool.ntp.org", "time.google.com");   // certificate checks need the date
+    } else Serial.println("[wifi] lost");
   }
   if (ok) return;
   if (lastTry == 0 || millis() - lastTry > 12000) {   // try the next saved network every 12 s
@@ -644,6 +826,9 @@ void onGesture(int g) {
     case G_DOUBLE:
       if (screen != S_AGENDA) dismissShown();
       break;
+    case G_TALK:
+      startTalking();
+      break;
     case G_LONG:
       if (screen == S_FOCUS) snoozeShown(); else sleepDisplay();
       break;
@@ -662,6 +847,11 @@ void setup() {
 
   delay(300);                                  // hands off the pads while calibrating
   calibratePad(0); calibratePad(1);
+  micBegin();
+#if MIC_TEST
+  backlight(BRIGHTNESS);
+  micTest();
+#endif
   touchHoldoffUntil = millis() + 1500;
 
   WiFi.mode(WIFI_STA);
@@ -676,15 +866,24 @@ void loop() {
   uint32_t now = millis();
   wifiLoop();
   if (wifiOk) {
-    if (!wsStarted) { startWs(); wsStarted = true; }
-    ws.loop();
+    bool clockOk = !USE_TLS || time(nullptr) > 1700000000;
+    if (!wsStarted && clockOk) { startWs(); wsStarted = true; }
+    if (wsStarted) ws.loop();
   }
 
   int g = readGesture();
   if (g != G_NONE) {
-    lastActivity = now; sleepAfter = AUTO_SLEEP_MS;
-    if (asleep) wakeDisplay(); else onGesture(g);
+    lastActivity = now;
+    if (voice == V_LISTEN) stopTalking(true);                 // any tap sends
+    else if (voice == V_WAIT) { voice = V_IDLE; dirty = true; }   // hide; the answer still arrives as a card
+    else {
+      sleepAfter = AUTO_SLEEP_MS;
+      if (asleep) { wakeDisplay(); if (g == G_TALK) startTalking(); }
+      else onGesture(g);
+    }
   }
+  voiceLoop();
+  if (voice == V_LISTEN && now - lastDraw > 150) dirty = true;
 
   animateScroll();
   if (animNeeded && screen == S_AGENDA) dirty = true;
@@ -694,10 +893,10 @@ void loop() {
   if (now - lastPrune > 1000) {                // drop cards whose time-to-live ran out
     lastPrune = now;
     for (int i = cardCount - 1; i >= 0; i--)
-      if (now - cardStart[i] > cardTtlMs[i]) { removeCardAt(i); dirty = true; }
+      if (millis() - cardStart[i] > cardTtlMs[i]) { removeCardAt(i); dirty = true; }
   }
 
-  if (AUTO_SLEEP_MS && !asleep && (now - lastActivity) > sleepAfter) sleepDisplay();
+  if (AUTO_SLEEP_MS && !asleep && (millis() - lastActivity) > sleepAfter) sleepDisplay();
   if (!asleep && (trans || dirty || (now - lastDraw) > 500)) { dirty = false; drawFrame(); }
   delay(2);
 }
