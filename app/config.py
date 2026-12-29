@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=ROOT / ".env", extra="ignore")
+    model_config = SettingsConfigDict(env_file=ROOT / ".env", extra="ignore", validate_default=True)
 
     timezone: str = "America/Toronto"
     db_path: Path = Path("data/inferno.db")
@@ -30,6 +30,13 @@ class Settings(BaseSettings):
     @classmethod
     def absolute(cls, v: Path) -> Path:
         return v if v.is_absolute() else ROOT / v
+
+    @field_validator("llm_base_url")
+    @classmethod
+    def openrouter_only(cls, v: str) -> str:
+        if v.rstrip("/") != "https://openrouter.ai/api/v1":
+            raise ValueError("Inferno sends model requests only to https://openrouter.ai/api/v1")
+        return "https://openrouter.ai/api/v1"
 
     @field_validator("llm_model_fast", "llm_model_deep", "stt_model")
     @classmethod
