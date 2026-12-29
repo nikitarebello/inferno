@@ -230,3 +230,27 @@ def test_cached_calendar_on_another_host(env, tmp_path, monkeypatch):
         {"server": get_settings().apple_caldav_url, "calendars": [{"name": "Home", "url": url}]}))
     [(name, cal)] = apple_cal._calendars()
     assert name == "Home" and str(cal.url) == url
+
+
+
+def test_csv_profile_timetables_and_class_lookup(client):
+    n = client.get("/timetable/n", headers=H)
+    m = client.get("/timetable/m", headers=H)
+    assert n.status_code == 200 and n.json()["count"] == 23
+    assert m.status_code == 200 and m.json()["count"] == 0
+    from app import timetable
+    block = timetable.class_at("n", "Monday", "09:30")
+    assert block["course_code"] == "ECE295H1 S"
+    assert block["kind"] == "LEC"
+    assert block["location"] == "MC 102"
+    assert timetable.class_at("n", "Monday", "12:00") is None
+    assert timetable.class_at("m", "Monday", "09:30") is None
+
+
+def test_assistant_uses_selected_profile_for_class_time(client, monkeypatch):
+    fake_llm(monkeypatch, call("lookup_class_at", profile="n", day="Monday", time="09:30"),
+             {"role": "assistant", "content": "You have ECE295H1 S lecture in MC 102."})
+    result = client.post("/ask", headers=H,
+                         json={"prompt": "What class do I have Monday at 9:30?", "profile": "n"}).json()
+    assert result["answer"].startswith("You have ECE295H1")
+    assert "lookup_class_at" in result["tools_used"]
