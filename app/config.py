@@ -15,9 +15,9 @@ class Settings(BaseSettings):
     db_path: Path = Path("data/inferno.db")
     openrouter_api_key: str = ""
     llm_base_url: str = "https://openrouter.ai/api/v1"
-    llm_model_fast: str = "~google/gemini-flash-latest"
-    llm_model_deep: str = "~anthropic/claude-sonnet-latest"
-    stt_model: str = "openai/whisper-large-v3"
+    llm_model_fast: str = "openrouter/free"
+    llm_model_deep: str = "openrouter/free"
+    stt_model: str = "fish-audio/transcribe-2-pro:free"
     apple_calendar_id: str = ""
     apple_credentials_file: Path = Path("secrets/credentials.json")
     apple_token_file: Path = Path("secrets/token.json")
@@ -30,6 +30,14 @@ class Settings(BaseSettings):
     @classmethod
     def absolute(cls, v: Path) -> Path:
         return v if v.is_absolute() else ROOT / v
+
+    @field_validator("llm_model_fast", "llm_model_deep", "stt_model")
+    @classmethod
+    def free_model_only(cls, v: str) -> str:
+        model = v.strip()
+        if model != "openrouter/free" and not model.endswith(":free"):
+            raise ValueError("Inferno only permits OpenRouter free models: use openrouter/free or a model ending in :free")
+        return model
 
     @field_validator("timezone")
     @classmethod
