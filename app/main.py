@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, FastAPI
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, model_validator
 
-from . import agent, context_engine, db, services
+from . import agent, context_engine, db, services, timetable
 from .common import install_error_handlers, lifespan
 from .config import get_settings
 from .connectors import apple_cal
@@ -71,6 +71,7 @@ class Decision(BaseModel):
 class Ask(BaseModel):
     prompt: str = Field(min_length=1, max_length=20000)
     route: Literal["fast", "deep"] = "fast"
+    profile: Literal["n", "m"] = "n"
 
 
 @app.get("/health")
@@ -88,8 +89,14 @@ def index():
 
 
 @api.get("/now")
-def now():
-    return context_engine.build_now_snapshot()
+def now(profile: Literal["n", "m"] = "n"):
+    return context_engine.build_now_snapshot(profile)
+
+
+@api.get("/timetable/{profile}")
+def profile_timetable(profile: Literal["n", "m"]):
+    rows = timetable.load(profile)
+    return {"profile": profile.upper(), "count": len(rows), "blocks": rows}
 
 
 @api.post("/courses", status_code=201)
@@ -198,7 +205,7 @@ def history(limit: int = 20):
 
 @api.post("/ask")
 def ask(a: Ask):
-    return agent.ask(a.prompt, a.route)
+    return agent.ask(a.prompt, a.route, profile=a.profile)
 
 
 app.include_router(api)
