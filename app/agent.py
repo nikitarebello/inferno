@@ -11,7 +11,13 @@ MAX_HOPS = 4
 
 def resolve_model(task: str) -> str:
     s = get_settings()
-    return {"fast": s.llm_model_fast, "deep": s.llm_model_deep}.get(task, task)
+    routes = {"fast": s.llm_model_fast, "deep": s.llm_model_deep}
+    if task not in routes:
+        raise AppError(422, "invalid_model_route", "Choose route fast or deep; custom model IDs are disabled to prevent paid requests.")
+    model = routes[task]
+    if model != "openrouter/free" and not model.endswith(":free"):
+        raise AppError(500, "paid_model_blocked", "Inferno is configured to allow free OpenRouter models only.")
+    return model
 
 
 def _tool(name, desc, props=None, required=()):
