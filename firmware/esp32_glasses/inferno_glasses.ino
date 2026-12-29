@@ -163,6 +163,7 @@ bool connectWiFi() {
 bool fetchServerPages() {
   if (WiFi.status() != WL_CONNECTED) return false;
 
+  WiFiClient plainClient;
   WiFiClientSecure secureClient;
   HTTPClient http;
   http.setTimeout(10000);
@@ -172,11 +173,7 @@ bool fetchServerPages() {
     secureClient.setCACert(ROOT_CA);
     started = http.begin(secureClient, makeUrl("/device/screen"));
   } else {
-    WiFiClient plainClient;
-    // HTTPClient needs the client to remain alive until end(); use the
-    // TLS client in insecure-free mode only for the explicit LAN setting.
-    secureClient.setInsecure();
-    started = http.begin(secureClient, makeUrl("/device/screen"));
+    started = http.begin(plainClient, makeUrl("/device/screen"));
   }
 
   if (!started) return false;
