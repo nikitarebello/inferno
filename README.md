@@ -31,7 +31,9 @@ Voice pipeline: hold button -> ESP32 streams 16 kHz audio -> server transcribes 
 ## Setup (on the HP laptop unless stated)
 
 ### 1. Accounts and keys
-1. **OpenRouter**: create a key at https://openrouter.ai/settings/keys, add credit, and set a spending limit on the key.
+
+Inferno defaults to `openrouter/free` for both chat routes and `fish-audio/transcribe-2-pro:free` for voice transcription. The app rejects non-free model IDs, including custom model overrides, so it cannot silently fall back to a paid model. Free endpoints may be busy or rate-limited.
+1. **OpenRouter**: create a key at https://openrouter.ai/settings/keys. Inferno is configured to use only free model routes; do not add credits if you want to remain strictly free.
 2. **Apple**: at https://account.apple.com > Sign-In and Security > App-Specific Passwords, create one named `inferno` (needs two-factor authentication). Never use your normal password.
 3. **Tailscale**: create a free account. In the admin console, DNS page, enable **MagicDNS** and **HTTPS Certificates**.
 
@@ -182,7 +184,7 @@ iPhone Shortcuts > Automation > "When I arrive at..." > **Get Contents of URL**:
 |---|---|
 | Service not running | `journalctl -u hp-context-server -n 50 --no-pager` |
 | `calendar_not_configured` / `calendar_unavailable` | Re-run `scripts/setup_apple.py` (changing your Apple password revokes app passwords) |
-| `llm_error` 402 or 404 | Add OpenRouter credit, or change the model slug in `.env` |
+| `llm_error` 402, 404 or 429 | Free models can be rate-limited or temporarily unavailable. Retry later; keep model IDs set to `openrouter/free` or a `:free` variant. |
 | Server dies when the terminal closes | `wsl --version` must be recent (`wsl --update`); check `.wslconfig` and the scheduled task |
 | OLED blank | Check wiring; some modules use address `0x3D` instead of `0x3C` |
 | Garbled or empty voice | L/R to GND; speak close; change `>> 14` to `>> 12` for more gain |
@@ -190,7 +192,7 @@ iPhone Shortcuts > Automation > "When I arrive at..." > **Get Contents of URL**:
 
 ## Security and privacy
 - `.env`, `secrets/` and `secrets.h` are git-ignored. An Apple app password can access more than the calendar (mail, contacts), so revoke it if the laptop is lost, and turn on Windows device encryption.
-- Prompts, plus any calendar and task data the model reads, go to OpenRouter and the model provider. Voice audio does too.
+- Prompts, plus any calendar and task data the model reads, go to OpenRouter and the selected model provider. Voice audio is sent to the free Fish Audio transcription model through OpenRouter. Free models are rate-limited (currently 20 requests/minute and 50 requests/day without purchasing credits); failed requests can count toward the daily cap.
 - The AI can add calendar events and tasks on its own, but can only *propose* deletions. Everything is in `action_log`.
 - A stolen ESP32 holds `DEVICE_TOKEN` and your Wi-Fi password: change both. The device token can read your screen data and run voice commands (limited to 40 per hour).
 
