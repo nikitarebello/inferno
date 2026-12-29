@@ -1,0 +1,66 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>inferno</title>
+<style>
+body{font:16px system-ui;max-width:38rem;margin:auto;padding:1rem;background:#111;color:#eee}
+input,textarea,button,select{font:inherit;padding:.6rem;border-radius:8px;border:1px solid #444;background:#1c1c1c;color:#eee}
+input,textarea{width:100%;box-sizing:border-box;margin:.3rem 0}
+pre{white-space:pre-wrap;background:#1c1c1c;padding:.8rem;border-radius:8px}
+li{margin:.4rem 0}
+</style></head><body>
+<h2>inferno</h2>
+<input id="token" type="password" placeholder="API token (saved on this device)">
+<textarea id="prompt" rows="3" placeholder="Ask, or say what to add"></textarea>
+<select id="route"><option value="fast">fast</option><option value="deep">deep</option></select>
+<button id="send">Ask</button> <button id="refresh">Refresh</button>
+<pre id="answer"></pre>
+<h3>Next class</h3><pre id="next"></pre>
+<h3>To do</h3><ul id="tasks"></ul>
+<h3>Waiting for approval</h3><ul id="approvals"></ul>
+<script>
+const $ = id => document.getElementById(id);
+try { $("token").value = localStorage.getItem("t") || ""; } catch (e) {}
+async function api(path, body) {
+  const r = await fetch(path, {method: body ? "POST" : "GET",
+    headers: {Authorization: "Bearer " + $("token").value, "Content-Type": "application/json"},
+    body: body ? JSON.stringify(body) : undefined});
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.message || r.status);
+  return j;
+}
+function item(list, text, buttons) {
+  const li = document.createElement("li");
+  li.textContent = text + " ";
+  for (const [label, fn] of buttons) {
+    const b = document.createElement("button");
+    b.textContent = label;
+    b.onclick = () => fn().then(refresh).catch(show);
+    li.appendChild(b);
+  }
+  list.appendChild(li);
+}
+const show = e => $("answer").textContent = e.message;
+async function refresh() {
+  try { localStorage.setItem("t", $("token").value); } catch (e) {}
+  const now = await api("/now"), ap = await api("/approvals");
+  const n = now.current_class || now.next_class;
+  $("next").textContent = n ? `${n.course} ${n.kind}\n${n.start.slice(0,16).replace("T"," ")}\n${n.location}` : "Nothing scheduled";
+  $("tasks").replaceChildren(); $("approvals").replaceChildren();
+  for (const t of now.tasks)
+    item($("tasks"), `${t.course || ""} ${t.title} ${t.due_at ? "(due " + t.due_at.slice(0,10) + ")" : ""}`,
+      [["Done", () => api(`/tasks/${t.id}/done`, {})]]);
+  for (const a of ap)
+    item($("approvals"), `Delete "${a.payload.title}" ${a.payload.start.slice(0,16)}${a.payload.deletes_all_repeats ? " (ALL repeats)" : ""}: ${a.reason}`,
+      [["Approve", () => api(`/approvals/${a.id}/decide`, {approve: true})],
+       ["Reject", () => api(`/approvals/${a.id}/decide`, {approve: false})]]);
+}
+$("send").onclick = async () => {
+  $("answer").textContent = "Thinking...";
+  try {
+    const r = await api("/ask", {prompt: $("prompt").value, route: $("route").value});
+    $("answer").textContent = r.answer;
+    await refresh();
+  } catch (e) { show(e); }
+};
+$("refresh").onclick = () => refresh().catch(show);
+if ($("token").value) refresh().catch(show);
+</script></body></html>

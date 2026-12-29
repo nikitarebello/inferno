@@ -1,0 +1,3 @@
+code,name,weekday,start,end,location,kind,start_date,end_date
+EXAMPLE101,Replace with your course,mon,09:00,10:00,BA 1130,LEC,2027-01-11,2027-04-09
+EXAMPLE101,Replace with your course,wed,14:00,16:00,GB 144,PRA,2027-01-11,2027-04-09

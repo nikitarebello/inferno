@@ -1,0 +1,9 @@
+.env
+secrets/
+data/
+backups/
+.venv/
+__pycache__/
+credentials.json
+token.json
+firmware/inferno_display/secrets.h

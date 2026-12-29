@@ -1,0 +1,7 @@
+[Unit]
+Description=inferno database backup
+
+[Service]
+Type=oneshot
+User=@USER@
+ExecStart=@DIR@/.venv/bin/python @DIR@/scripts/backup.py

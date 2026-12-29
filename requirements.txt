@@ -1,0 +1,10 @@
+fastapi>=0.115
+uvicorn[standard]>=0.30
+httpx>=0.27
+pydantic>=2.7
+pydantic-settings>=2.3
+python-dotenv>=1.0
+# Apple/iCloud Calendar speaks CalDAV (not Google's API)
+caldav>=3.0,<4
+icalendar>=6.0
+recurring-ical-events>=3.0
