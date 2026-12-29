@@ -171,7 +171,25 @@ def test_expired_term_is_ignored(client):
 def test_hop_limit(client, monkeypatch):
     seen = fake_llm(monkeypatch, call("list_tasks"))
     client.post("/ask", headers=H, json={"prompt": "loop", "route": "deep"})
-    assert len(seen) == 5 and seen[-1]["tools"] is None and "sonnet" in seen[0]["model"]
+    assert len(seen) == 5 and seen[-1]["tools"] is None and seen[0]["model"] == "openrouter/free"
+
+
+def test_only_free_model_routes_are_allowed(client, monkeypatch):
+    from app.agent import resolve_model
+    from app.errors import AppError
+    assert resolve_model("fast") == "openrouter/free"
+    assert resolve_model("deep") == "openrouter/free"
+    with pytest.raises(AppError):
+        resolve_model("openai/gpt-4o")
+
+
+def test_gateway_blocks_paid_model_ids(monkeypatch):
+    from app.connectors import openrouter
+    from app.errors import AppError
+    with pytest.raises(AppError):
+        openrouter.chat("openai/gpt-4o", [{"role": "user", "content": "hi"}])
+    with pytest.raises(AppError):
+        openrouter._require_free_model("openai/whisper-large-v3")
 
 
 def test_voice(env, monkeypatch):
