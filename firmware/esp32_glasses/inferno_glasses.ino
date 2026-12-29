@@ -96,7 +96,7 @@ bool ensureClockSynced() {
     if (now > 1700000000) {
       struct tm utc;
       gmtime_r(&now, &utc);
-      Serial.printf("[TIME] Clock synchronized: %04d-%02d-%02d %02d:%02d:%02d UTC\\n",
+      Serial.printf("[TIME] Clock synchronized: %04d-%02d-%02d %02d:%02d:%02d UTC\n",
                     utc.tm_year + 1900, utc.tm_mon + 1, utc.tm_mday,
                     utc.tm_hour, utc.tm_min, utc.tm_sec);
       return true;
