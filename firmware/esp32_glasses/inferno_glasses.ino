@@ -140,23 +140,33 @@ void drawCurrentPage() {
 bool connectWiFi() {
   if (WiFi.status() == WL_CONNECTED) return true;
   uint32_t now = millis();
-  if (now - lastWifiAttemptAt < WIFI_RETRY_INTERVAL_MS) return false;
+  if (lastWifiAttemptAt != 0 && now - lastWifiAttemptAt < WIFI_RETRY_INTERVAL_MS) return false;
   lastWifiAttemptAt = now;
 
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);
+  Serial.printf("[WiFi] Starting connection; configured networks: %d\\n", WIFI_COUNT);
 
   for (int i = 0; i < WIFI_COUNT; ++i) {
-    if (!WIFI_SSID[i] || strlen(WIFI_SSID[i]) == 0) continue;
+    if (!WIFI_SSID[i] || strlen(WIFI_SSID[i]) == 0) {
+      Serial.printf("[WiFi] Network %d has an empty SSID; skipping.\\n", i + 1);
+      continue;
+    }
+    Serial.printf("[WiFi] Trying network %d: %s\\n", i + 1, WIFI_SSID[i]);
     WiFi.begin(WIFI_SSID[i], WIFI_PASS[i]);
     uint32_t started = millis();
     while (WiFi.status() != WL_CONNECTED && millis() - started < 8000) {
       delay(100);
     }
-    if (WiFi.status() == WL_CONNECTED) return true;
+    if (WiFi.status() == WL_CONNECTED) {
+      Serial.printf("[WiFi] Connected. IP=%s RSSI=%d dBm\\n", WiFi.localIP().toString().c_str(), WiFi.RSSI());
+      return true;
+    }
+    Serial.printf("[WiFi] Connection timed out; status=%d\\n", (int)WiFi.status());
     WiFi.disconnect();
     delay(150);
   }
+  Serial.println("[WiFi] Could not connect to any configured network.");
   return false;
 }
 
@@ -168,6 +178,7 @@ bool fetchServerPages() {
   HTTPClient http;
   http.setTimeout(10000);
 
+  Serial.printf("[HTTP] GET %s (TLS=%d)\\n", makeUrl("/device/screen").c_str(), (int)USE_TLS);
   bool started = false;
   if (USE_TLS) {
     secureClient.setCACert(ROOT_CA);
@@ -176,7 +187,10 @@ bool fetchServerPages() {
     started = http.begin(plainClient, makeUrl("/device/screen"));
   }
 
-  if (!started) return false;
+  if (!started) {
+    Serial.println("[HTTP] Could not initialize HTTP connection (check URL/host).");
+    return false;
+  }
   http.addHeader("Authorization", String("Bearer ") + DEVICE_TOKEN);
   http.addHeader("Accept", "application/json");
 
@@ -196,7 +210,10 @@ bool fetchServerPages() {
   }
 
   JsonArray pages = doc["pages"].as<JsonArray>();
-  if (pages.isNull()) return false;
+  if (pages.isNull()) {
+    Serial.println("[JSON] Response has no pages array.");
+    return false;
+  }
 
   uint8_t newCount = 0;
   for (JsonObject page : pages) {
@@ -212,7 +229,11 @@ bool fetchServerPages() {
     ++newCount;
   }
 
-  if (newCount == 0) return false;
+  if (newCount == 0) {
+    Serial.println("[JSON] Response contained zero display pages.");
+    return false;
+  }
+  Serial.printf("[JSON] Loaded %u display pages.\\n", newCount);
   pageCount = newCount;
   currentPage %= pageCount;
   serverAvailable = true;
@@ -257,6 +278,15 @@ void refreshFromServer() {
 
 void setup() {
   Serial.begin(115200);
+  // On ESP32-C3 native USB, enable Tools > USB CDC On Boot and select the
+  // USB CDC COM port. This short wait allows the monitor to attach after reset.
+  uint32_t serialWaitStarted = millis();
+  while (!Serial && millis() - serialWaitStarted < 3000) delay(10);
+  Serial.println();
+  Serial.println("================================");
+  Serial.println("INFERNO ESP32-C3 BOOT");
+  Serial.println("Serial diagnostics enabled at 115200 baud.");
+  Serial.println("================================");
   delay(150);
 
   pinMode(BUTTON_NEXT, INPUT_PULLUP);
@@ -266,7 +296,7 @@ void setup() {
   Wire.setClock(400000);
   displayReady = display.begin(SSD1306_SWITCHCAPVCC, OLED_ADDRESS);
   if (!displayReady) {
-    Serial.println("SSD1306 OLED not detected. Check I2C wiring/address.");
+    Serial.println("[OLED] SSD1306 not detected. Check I2C wiring/address.");
     while (true) delay(1000);
   }
 
@@ -276,6 +306,9 @@ void setup() {
 
   serverBaseUrl = String(USE_TLS ? "https://" : "http://") +
                   SERVER_HOST + ":" + String(SERVER_PORT);
+  Serial.printf("[CONFIG] Server URL: %s\\n", serverBaseUrl.c_str());
+  Serial.printf("[CONFIG] Device token configured: %s\\n", strlen(DEVICE_TOKEN) >= 24 ? "yes" : "NO/TOO SHORT");
+  Serial.printf("[CONFIG] Wi-Fi networks configured: %d\\n", WIFI_COUNT);
 
   WiFi.persistent(false);
   WiFi.setAutoReconnect(true);
@@ -283,7 +316,10 @@ void setup() {
   wifiWasConnected = (WiFi.status() == WL_CONNECTED);
 
   if (wifiWasConnected) refreshFromServer();
-  else drawMessage("INFERNO", "WiFi connection pending...");
+  else {
+    Serial.printf("[WiFi] Not connected at startup; status=%d. Will retry.\\n", (int)WiFi.status());
+    drawMessage("INFERNO", "WiFi connection pending...");
+  }
   lastPollAt = millis();
 }
 
@@ -320,6 +356,7 @@ void loop() {
     if (fetchServerPages()) drawCurrentPage();
     else {
       serverAvailable = false;
+      Serial.println("[HTTP] Screen refresh failed; will retry in 15 seconds.");
       drawMessage("INFERNO", "Server unavailable. Retrying...");
     }
   }
