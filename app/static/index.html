@@ -32,9 +32,73 @@ function message(e){$("status").textContent=e.message;$("dot").style.background=
 function fmt(iso){if(!iso)return"";const d=new Date(iso);return d.toLocaleString([], {month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"})}
 function renderSchedule(rows,rootId){const root=$(rootId);root.replaceChildren();const days=["Mon","Tue","Wed","Thu","Fri"];const corner=document.createElement("div");corner.className="tt-day";corner.textContent="Time";root.append(corner);days.forEach(d=>{const x=document.createElement("div");x.className="tt-day";x.textContent=d;root.append(x)});for(let q=0;q<60;q++){const minutes=7*60+q*15;const h=Math.floor(minutes/60),m=minutes%60;if(m===0){const t=document.createElement("div");t.className="tt-hour";t.style.gridColumn="1";t.style.gridRow=String(2+q);t.textContent=String(h).padStart(2,"0")+":00";root.append(t)}for(let d=0;d<5;d++){const s=document.createElement("div");s.className="tt-slot";s.style.gridColumn=String(d+2);s.style.gridRow=String(2+q);root.append(s)}}if(!rows.length){const empty=document.createElement("div");empty.className="empty";empty.style.gridColumn="2 / span 5";empty.style.gridRow="2 / span 4";empty.textContent="No classes in this profile's CSV yet.";root.append(empty);return}for(const r of rows){if(r.weekday>4)continue;const [sh,sm]=r.start_time.split(":").map(Number),[eh,em]=r.end_time.split(":").map(Number);const start=sh*60+sm,end=eh*60+em;const first=Math.max(0,Math.floor((start-420)/15));const last=Math.min(60,Math.ceil((end-420)/15));if(last<=first)continue;const el=document.createElement("div");el.className="tt-event";el.style.gridColumn=String(r.weekday+2);el.style.gridRow=String(2+first)+" / "+String(2+last);el.innerHTML='<strong>'+esc(r.course_code)+'</strong><span>'+esc(r.start_time)+'–'+esc(r.end_time)+'</span><span>'+esc(r.location||"Room not specified")+'</span><span>'+esc(r.kind)+(r.section_code?" · "+esc(r.section_code):"")+(r.alternating_weeks?" · alternating weeks":"")+'</span>';root.append(el)}}
 function renderTasks(rows){$("taskslist").replaceChildren();$("taskcount").textContent=rows.length;$("tasksummary").textContent=rows.length+" open";if(!rows.length){$("taskslist").innerHTML='<div class="empty">All clear. No open tasks.</div>';return}for(const t of rows){const el=document.createElement("div");el.className="task";el.innerHTML='<input class="check" type="checkbox" aria-label="Complete task"><div class="taskbody"><strong>'+esc(t.title)+'</strong><small>'+esc(t.course||"General")+(t.due_at?" · Due "+esc(fmt(t.due_at)):"")+'</small></div>';el.querySelector("input").onchange=async()=>{try{await api("/tasks/"+t.id+"/done",{});await refresh()}catch(e){message(e)}};$("taskslist").append(el)}}
-async function refresh(){if(!$("token").value){$("status").textContent="Enter API token";return}try{try{localStorage.setItem("t",$("token").value)}catch{}const [now,nt,mt,tasks,approvals,events]=await Promise.all([api("/now?profile="+profile),api("/timetable/n"),api("/timetable/m"),api("/tasks"),api("/approvals"),api("/calendar/events?hours_ahead=168")]);const nrows=nt.blocks||[],mrows=mt.blocks||[],rows=profile==="n"?nrows:mrows;snapshot=now;$("dot").style.background="var(--accent)";$("status").textContent="Connected";$("today").textContent=new Date().toLocaleDateString([], {weekday:"long",month:"long",day:"numeric"});$("clock").textContent="Last synced "+new Date().toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"});const cur=now.current_class,nxt=now.next_class;$("now").innerHTML=(cur?'<div class="eyebrow">In progress</div><div class="eventtitle">'+esc(cur.course)+' · '+esc(cur.kind)+'</div><div class="eventsub">'+esc(cur.location||"")+'</div>':"")+(nxt?'<div style="margin-top:14px" class="eyebrow">Up next</div><div class="eventtitle">'+esc(nxt.course)+' · '+esc(nxt.kind)+'</div><div class="eventsub">'+esc(fmt(nxt.start))+' · '+esc(nxt.location||"")+'</div>':(!cur?'<div class="empty">Nothing scheduled next.</div>':""));$("coursecount").textContent=new Set(rows.map(x=>x.course_code)).size;$("blockcount").textContent=rows.length;$("schedulecount").textContent=(nrows.length+mrows.length)+" total blocks";$("n-term").textContent=(nrows[0]?.term||"No term loaded")+" · "+nrows.length+" blocks";$("m-term").textContent=(mrows[0]?.term||"No term loaded")+" · "+mrows.length+" blocks";renderSchedule(nrows,"schedule-n");renderSchedule(mrows,"schedule-m");renderTasks(tasks);$("events").replaceChildren();const ev=events.events||[];if(!ev.length)$("events").innerHTML='<div class="empty">No upcoming events found.</div>';for(const e of ev){const el=document.createElement("div");el.className="calendarrow";el.innerHTML='<div class="time">'+(e.all_day?"All day":esc(new Date(e.start).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})))+'</div><div><div class="eventtitle">'+esc(e.title)+'</div><div class="eventsub">'+esc(e.location||"")+'</div></div><span class="pill">'+esc(e.all_day?"ALL DAY":"EVENT")+'</span>';$("events").append(el)}$("approvalslist").replaceChildren();$("approvalcount").textContent=approvals.length+" pending";if(!approvals.length)$("approvalslist").innerHTML='<div class="empty">Nothing waiting for approval.</div>';for(const a of approvals){const el=document.createElement("div");el.className="task";el.innerHTML='<div class="taskbody"><strong>'+esc(a.payload.title||"Calendar action")+'</strong><small>'+esc(a.reason||"Approval requested")+'</small></div><button class="btn small">Review</button>';el.querySelector("button").onclick=async()=>{if(confirm("Approve this action? "+(a.payload.title||""))){try{await api("/approvals/"+a.id+"/decide",{approve:true});await refresh()}catch(e){message(e)}}};$("approvalslist").append(el)}}catch(e){message(e)}}
-$("send").onclick=async()=>{const prompt=$("prompt").value.trim();if(!prompt)return;$("answer").classList.add("show");$("answer").textContent="Inferno is thinking…";$("send").disabled=true;try{const r=await api("/ask",{prompt,route:$("route").value,profile});$("answer").textContent=r.answer;$("answer").insertAdjacentHTML("beforeend",'<div class="meta">Model: '+esc(r.model||"OpenRouter")+' · Tools used: '+esc((r.tools_used||[]).join(", ")||"none")+'</div>');$("prompt").value="";await refresh()}catch(e){message(e)}finally{$("send").disabled=false}};
-$("todoform").onsubmit=async e=>{e.preventDefault();const title=$("newtask").value.trim();if(!title)return;try{await api("/tasks",{title});$("newtask").value="";await refresh()}catch(e){message(e)}};
+async function refresh(){
+  if(!$("token").value){$("status").textContent="Enter API token";return}
+  try{localStorage.setItem("t",$("token").value)}catch{}
+  $("status").textContent="Syncing…";
+  const requests=await Promise.allSettled([
+    api("/now?profile="+profile),
+    api("/timetable/n"),
+    api("/timetable/m"),
+    api("/tasks"),
+    api("/approvals"),
+    api("/calendar/events?hours_ahead=168")
+  ]);
+  const [nowResult,nResult,mResult,tasksResult,approvalsResult,eventsResult]=requests;
+  const errors=[];
+  if(nowResult.status==="fulfilled"){
+    const now=nowResult.value;
+    snapshot=now;
+    const cur=now.current_class,nxt=now.next_class;
+    $("now").innerHTML=(cur?'<div class="eyebrow">In progress</div><div class="eventtitle">'+esc(cur.course)+' · '+esc(cur.kind)+'</div><div class="eventsub">'+esc(cur.location||"")+'</div>':"")+(nxt?'<div style="margin-top:14px" class="eyebrow">Up next</div><div class="eventtitle">'+esc(nxt.course)+' · '+esc(nxt.kind)+'</div><div class="eventsub">'+esc(fmt(nxt.start))+' · '+esc(nxt.location||"")+'</div>':(!cur?'<div class="empty">Nothing scheduled next.</div>':""));
+  }else{errors.push("Right now: "+nowResult.reason.message)}
+  let nrows=[],mrows=[];
+  if(nResult.status==="fulfilled"){
+    nrows=nResult.value.blocks||[];
+    $("n-term").textContent=(nrows[0]?.term||"No term loaded")+" · "+nrows.length+" blocks";
+    renderSchedule(nrows,"schedule-n");
+  }else{errors.push("N timetable: "+nResult.reason.message)}
+  if(mResult.status==="fulfilled"){
+    mrows=mResult.value.blocks||[];
+    $("m-term").textContent=(mrows[0]?.term||"No term loaded")+" · "+mrows.length+" blocks";
+    renderSchedule(mrows,"schedule-m");
+  }else{errors.push("M timetable: "+mResult.reason.message)}
+  const selectedRows=profile==="n"?nrows:mrows;
+  $("coursecount").textContent=new Set(selectedRows.map(x=>x.course_code)).size;
+  $("blockcount").textContent=selectedRows.length;
+  $("schedulecount").textContent=(nrows.length+mrows.length)+" total blocks";
+  if(tasksResult.status==="fulfilled"){
+    renderTasks(tasksResult.value||[]);
+  }else{errors.push("To-do: "+tasksResult.reason.message);$("taskslist").innerHTML='<div class="empty error">Could not load tasks: '+esc(tasksResult.reason.message)+'</div>'}
+  $("events").replaceChildren();
+  if(eventsResult.status==="fulfilled"){
+    const ev=eventsResult.value.events||[];
+    if(!ev.length)$("events").innerHTML='<div class="empty">No upcoming events found.</div>';
+    for(const e of ev){
+      const el=document.createElement("div");el.className="calendarrow";
+      el.innerHTML='<div class="time">'+(e.all_day?"All day":esc(new Date(e.start).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})))+'</div><div><div class="eventtitle">'+esc(e.title)+'</div><div class="eventsub">'+esc(e.location||"")+'</div></div><span class="pill">'+esc(e.all_day?"ALL DAY":"EVENT")+'</span>';
+      $("events").append(el);
+    }
+  }else{$("events").innerHTML='<div class="empty">Calendar unavailable: '+esc(eventsResult.reason.message)+'</div>';errors.push("Calendar: "+eventsResult.reason.message)}
+  $("approvalslist").replaceChildren();
+  if(approvalsResult.status==="fulfilled"){
+    const approvals=approvalsResult.value||[];
+    $("approvalcount").textContent=approvals.length+" pending";
+    if(!approvals.length)$("approvalslist").innerHTML='<div class="empty">Nothing waiting for approval.</div>';
+    for(const a of approvals){
+      const el=document.createElement("div");el.className="task";
+      el.innerHTML='<div class="taskbody"><strong>'+esc(a.payload.title||"Calendar action")+'</strong><small>'+esc(a.reason||"Approval requested")+'</small></div><button class="btn small">Review</button>';
+      el.querySelector("button").onclick=async()=>{if(confirm("Approve this action? "+(a.payload.title||""))){try{await api("/approvals/"+a.id+"/decide",{approve:true});await refresh()}catch(e){$("status").textContent=e.message}}};
+      $("approvalslist").append(el);
+    }
+  }else{errors.push("Approvals: "+approvalsResult.reason.message);$("approvalcount").textContent="Unavailable"}
+  $("today").textContent=new Date().toLocaleDateString([],{weekday:"long",month:"long",day:"numeric"});
+  $("clock").textContent="Last synced "+new Date().toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"});
+  $("dot").style.background=errors.length?"var(--amber)":"var(--accent)";
+  $("status").textContent=errors.length?"Partially connected · "+errors.join(" | "):"Connected";
+}
+$("send").onclick=async()=>{const prompt=$("prompt").value.trim();if(!prompt)return;$("answer").classList.add("show");$("answer").textContent="Inferno is thinking…";$("send").disabled=true;try{const r=await api("/ask",{prompt,route:$("route").value,profile});$("answer").textContent=r.answer;$("answer").insertAdjacentHTML("beforeend",'<div class="meta">Model: '+esc(r.model||"OpenRouter")+' · Tools used: '+esc((r.tools_used||[]).join(", ")||"none")+'</div>');$("prompt").value="";await refresh()}catch(e){$("answer").classList.add("show");$("answer").textContent="Inferno could not answer: "+e.message;$("status").textContent="AI request failed: "+e.message;$("dot").style.background="var(--red)"}finally{$("send").disabled=false}};
+$("todoform").onsubmit=async e=>{e.preventDefault();const title=$("newtask").value.trim();if(!title)return;try{await api("/tasks",{title});$("newtask").value="";$("status").textContent="Task added";await refresh()}catch(e){$("status").textContent="Could not add task: "+e.message;$("dot").style.background="var(--red)";$("taskslist").insertAdjacentHTML("afterbegin",'<div class="empty error">'+esc(e.message)+'</div>')}};
 $("refresh").onclick=refresh;$("token").addEventListener("change",refresh);$("token").addEventListener("keydown",e=>{if(e.key==="Enter")refresh()});
 function selectProfile(p){profile=p;document.querySelectorAll("[data-profile]").forEach(x=>x.classList.toggle("active",x.dataset.profile===p));$("avatar").textContent=p.toUpperCase();$("profiletitle").textContent=p.toUpperCase()+"'s space";$("profiledesc").textContent="Personal timetable, tasks, and notes";refresh()}document.querySelectorAll("[data-profile]").forEach(b=>b.onclick=()=>selectProfile(b.dataset.profile));document.querySelectorAll("[data-timetable-profile]").forEach(b=>b.onclick=()=>selectProfile(b.dataset.timetableProfile));
 if($("token").value)refresh();setInterval(()=>{$("clock").textContent="Local time "+new Date().toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})},30000);
