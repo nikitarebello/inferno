@@ -254,3 +254,34 @@ def test_assistant_uses_selected_profile_for_class_time(client, monkeypatch):
                          json={"prompt": "What class do I have Monday at 9:30?", "profile": "n"}).json()
     assert result["answer"].startswith("You have ECE295H1")
     assert "lookup_class_at" in result["tools_used"]
+
+
+def test_research_engine_is_profile_isolated_and_analysis_is_cautious(client, monkeypatch):
+    from app import research_engine
+    from app.connectors import openrouter
+
+    sample = {
+        "source_id": "2601.12345", "title": "AI-assisted proof methods in quantum theory",
+        "authors": "A. Researcher", "abstract": "We study formal reasoning for quantum information.",
+        "url": "https://arxiv.org/abs/2601.12345", "pdf_url": "",
+        "published_at": "2026-12-20T00:00:00Z", "categories": ["quant-ph"],
+        "topic": "quantum_physics",
+    }
+    monkeypatch.setattr(research_engine, "_fetch_topic", lambda topic, query, limit:
+                        [dict(sample, topic=topic)] if topic == "quantum_physics" else [])
+    n = client.post("/brain/n/research/discover", headers=H, params={"limit": 10})
+    assert n.status_code == 200 and n.json()["discovered"] == 1
+    assert client.get("/brain/m/research", headers=H).json() == []
+
+    monkeypatch.setattr(research_engine, "_fetch_full_text", lambda source_id: None)
+    monkeypatch.setattr(openrouter, "chat", lambda *a, **k: {
+        "role": "assistant", "content": json.dumps({
+            "plain_language_summary": "A cautious summary.",
+            "verification_status": "verified",
+            "step_by_step_explanation": ["The abstract gives only a high-level method."]
+        })})
+    result = client.post("/brain/n/research/2601.12345/analyze", headers=H)
+    assert result.status_code == 200
+    assert result.json()["evidence_level"] == "title_and_abstract_only"
+    assert result.json()["analysis"]["verification_status"] == "abstract_only_unverified"
+    assert client.get("/brain/m/research/2601.12345", headers=H).status_code == 404
