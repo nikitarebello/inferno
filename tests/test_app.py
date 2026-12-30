@@ -269,6 +269,7 @@ def test_research_engine_is_profile_isolated_and_analysis_is_cautious(client, mo
     }
     monkeypatch.setattr(research_engine, "_fetch_topic", lambda topic, query, limit:
                         [dict(sample, topic=topic)] if topic == "quantum_physics" else [])
+    monkeypatch.setattr(research_engine.brain, "web_search", lambda query, limit: [])
     n = client.post("/brain/n/research/discover", headers=H, params={"limit": 10})
     assert n.status_code == 200 and n.json()["discovered"] == 1
     assert client.get("/brain/m/research", headers=H).json() == []
