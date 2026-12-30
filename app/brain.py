@@ -203,6 +203,13 @@ def daily_brief(profile: str, refresh: bool = False) -> dict:
         if cached:
             return json.loads(cached[0]["content_json"])
     papers = discover_papers(p, 12)
+    # Lazy import avoids a module cycle: the research engine builds on Brain interests.
+    try:
+        from . import research_engine
+        research = research_engine.discover(p, 20)
+    except (RuntimeError, ValueError) as exc:
+        research = {"profile": p.upper(), "discovered": 0, "items": [],
+                    "errors": {"engine": type(exc).__name__}}
     market = market_snapshot()
     try:
         news = web_search("latest world news today major developments", 6)
@@ -212,7 +219,7 @@ def daily_brief(profile: str, refresh: bool = False) -> dict:
         news, company_news, quantum_news = [], [], []
     radar = ai_discovery_radar()
     content = {"profile": p.upper(), "date": today, "papers": papers, "market": market,
-               "world_news": news, "company_news": company_news, "quantum_physics_news": quantum_news,
+               "world_news": news, "company_news": company_news, "quantum_physics_news": quantum_news,\n               "research_intelligence": research,
                "ai_discovery_radar": radar, "interests": _interests(p),
                "projects": list_items(p, "project")[:10],
                "goals": list_items(p, "goal")[:10]}
