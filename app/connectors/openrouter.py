@@ -27,8 +27,10 @@ def _post(path: str, body: dict) -> dict:
 
 
 def _require_free_model(model: str) -> None:
-    if model != "openrouter/free" and not model.endswith(":free"):
-        raise AppError(400, "paid_model_blocked", "Inferno only sends requests to OpenRouter free models.")
+    if not model or len(model) > 160:
+        raise AppError(400, "invalid_model", "Invalid OpenRouter model identifier.")
+    if model != "openrouter/free" and not model.endswith(":free") and not get_settings().allow_paid_models:
+        raise AppError(400, "paid_model_blocked", "Paid models are disabled. Set ALLOW_PAID_MODELS=true to explicitly enable them.")
 
 
 def chat(model: str, messages: list, tools: list | None = None) -> dict:
