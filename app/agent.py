@@ -58,10 +58,10 @@ HANDLERS = {
     "get_now": lambda a: context_engine.build_now_snapshot(a.get("_profile", "n")),
     "get_timetable": lambda a: {"profile": a["profile"].upper(), "blocks": timetable.load(a["profile"])},
     "lookup_class_at": lambda a: {"profile": a["profile"].upper(), "day": a["day"], "time": a["time"], "class": timetable.class_at(a["profile"], a["day"], a["time"])},
-    "list_tasks": lambda a: services.list_tasks(a.get("course_code")),
+    "list_tasks": lambda a: services.list_tasks(a.get("course_code"), profile=a.get("_profile", "n")),
     "add_task": lambda a: services.add_task(
-        a["title"], a.get("course_code"), a.get("due_iso"), a.get("details", ""), actor="agent"),
-    "complete_task": lambda a: services.complete_task(int(a["task_id"]), actor="agent"),
+        a["title"], a.get("course_code"), a.get("due_iso"), a.get("details", ""), actor="agent", profile=a.get("_profile", "n")),
+    "complete_task": lambda a: services.complete_task(int(a["task_id"]), actor="agent", profile=a.get("_profile", "n")),
     "add_course_note": lambda a: services.add_note(a["course_code"], a["body"], actor="agent"),
     "get_course_summary": lambda a: services.course_summary(a["course_code"]),
     "import_quercus_deadlines": lambda a: services.import_quercus(actor="agent"),
@@ -122,7 +122,7 @@ def ask(prompt: str, task: str = "fast", short: bool = False, profile: str = "n"
         for call in calls:
             name = call["function"]["name"]
             raw_args = call["function"].get("arguments") or "{}"
-            if name in {"get_now", "brain_save", "brain_list", "research_discover", "research_save"}:
+            if name in {"get_now", "brain_save", "brain_list", "research_discover", "research_save", "list_tasks", "add_task", "complete_task"}:
                 args = json.loads(raw_args)
                 args["_profile"] = profile
                 raw_args = json.dumps(args)
