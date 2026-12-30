@@ -150,18 +150,39 @@ def set_paper_status(profile: str, paper_id: int, status: str) -> dict:
 
 
 def web_search(query: str, limit: int = 8) -> list[dict]:
-    """Live web search via DuckDuckGo HTML; results are leads and must be verified at source."""
+    """Use Tavily for higher-quality search when configured; retain a no-key fallback."""
+    from .config import get_settings
+    settings = get_settings()
+    limit = max(1, min(int(limit), 20))
+    tavily_error = "not_configured"
+    if settings.tavily_api_key:
+        try:
+            response = httpx.post(
+                "https://api.tavily.com/search",
+                json={"api_key": settings.tavily_api_key, "query": query,
+                      "search_depth": "advanced", "max_results": limit,
+                      "include_answer": False, "include_raw_content": False},
+                timeout=30)
+            response.raise_for_status()
+            payload = response.json()
+            return [{"url": x.get("url", ""), "title": x.get("title", ""),
+                     "snippet": x.get("content", ""), "score": x.get("score"),
+                     "published_date": x.get("published_date"), "provider": "tavily"}
+                    for x in payload.get("results", [])
+                    if str(x.get("url", "")).startswith("https://")]
+        except (httpx.HTTPError, ValueError) as exc:
+            tavily_error = type(exc).__name__
     try:
         r = httpx.get("https://html.duckduckgo.com/html/", params={"q": query},
                       headers={"User-Agent": "Mozilla/5.0 Inferno/1.0"}, timeout=20)
         r.raise_for_status()
     except httpx.HTTPError as exc:
-        raise RuntimeError(f"web search failed: {type(exc).__name__}") from exc
+        raise RuntimeError(f"web search failed: {type(exc).__name__}; Tavily: {tavily_error}") from exc
     html = r.text
     blocks = re.findall(r'<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>(.*?)</a>.*?'
                         r'<a[^>]+class="result__snippet"[^>]*>(.*?)</a>', html, re.S)
-    clean = lambda s: re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", s)).strip()
-    return [{"url": u, "title": clean(t), "snippet": clean(s)}
+    clean = lambda s: re.sub(r"\\s+", " ", re.sub(r"<[^>]+>", "", s)).strip()
+    return [{"url": u, "title": clean(t), "snippet": clean(s), "provider": "duckduckgo"}
             for u, t, s in blocks[:limit]]
 
 
