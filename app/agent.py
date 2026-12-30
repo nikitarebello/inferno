@@ -103,8 +103,8 @@ def _system_prompt(short: bool, profile: str) -> str:
 
 def ask(prompt: str, task: str = "fast", short: bool = False, profile: str = "n") -> dict:
     model = resolve_model(task)
-    recent = db.query("SELECT prompt,answer FROM ai_history WHERE ts>? ORDER BY id DESC LIMIT 3",
-                      ((db.now() - timedelta(minutes=10)).isoformat(timespec="seconds"),))
+    recent = db.query("SELECT prompt,answer FROM ai_history WHERE profile=? AND ts>? ORDER BY id DESC LIMIT 3",
+                      (profile, (db.now() - timedelta(minutes=10)).isoformat(timespec="seconds")))
     messages = [{"role": "system", "content": _system_prompt(short, profile)}]
     for r in reversed(recent):
         messages += [{"role": "user", "content": r["prompt"]}, {"role": "assistant", "content": r["answer"]}]
@@ -134,6 +134,6 @@ def ask(prompt: str, task: str = "fast", short: bool = False, profile: str = "n"
                              "content": json.dumps(result, default=str)[:12000]})
 
     answer = answer or "The model returned no text."
-    db.execute("INSERT INTO ai_history(ts,prompt,answer,model) VALUES(?,?,?,?)",
-               (db.now_iso(), prompt, answer, model))
+    db.execute("INSERT INTO ai_history(ts,prompt,answer,model,profile) VALUES(?,?,?,?,?)",
+               (db.now_iso(), prompt, answer, model, profile))
     return {"answer": answer, "model": model, "tools_used": used, "pending_approvals": approvals}
