@@ -246,7 +246,7 @@ def brain_update_item(profile: Literal["n", "m"], item_id: int, status: str):
 
 
 @api.get("/brain/{profile}/papers/discover")
-def brain_discover(profile: Literal["n", "m}", limit: int = 5):
+def brain_discover(profile: Literal["n", "m"]", limit: int = 5):
     return {"papers": brain.discover_papers(profile, limit)}
 
 
