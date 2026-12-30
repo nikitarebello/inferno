@@ -54,6 +54,7 @@ class Event(BaseModel):
 
 
 class Task(BaseModel):
+    profile: Literal["n", "m"] = "n"
     title: str = Field(min_length=1, max_length=300)
     course_code: str | None = None
     due_iso: str | None = None
@@ -146,18 +147,18 @@ def schedule():
 
 
 @api.get("/tasks")
-def tasks(course: str | None = None, include_done: bool = False):
-    return services.list_tasks(course, include_done)
+def tasks(profile: Literal["n", "m"] = "n", course: str | None = None, include_done: bool = False):
+    return services.list_tasks(course, include_done, profile)
 
 
 @api.post("/tasks", status_code=201)
 def add_task(t: Task):
-    return services.add_task(t.title, t.course_code, t.due_iso, t.details)
+    return services.add_task(t.title, t.course_code, t.due_iso, t.details, profile=t.profile)
 
 
 @api.post("/tasks/{task_id}/done")
-def done(task_id: int):
-    return services.complete_task(task_id)
+def done(task_id: int, profile: Literal["n", "m"] = "n"):
+    return services.complete_task(task_id, profile=profile)
 
 
 @api.post("/tasks/import-quercus")
