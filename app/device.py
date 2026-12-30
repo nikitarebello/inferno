@@ -42,8 +42,8 @@ def _due(iso: str | None) -> str:
     return f"{datetime.fromisoformat(iso):%b %d} " if iso else ""
 
 
-def screen() -> dict:
-    snap = context_engine.build_now_snapshot()
+def screen(profile: str = "n") -> dict:
+    snap = context_engine.build_now_snapshot(profile)
     pages = []
     cur, nxt = snap["current_class"], snap["next_class"]
     for title, block in (("NOW", cur), ("NEXT CLASS", nxt)):
@@ -65,7 +65,7 @@ def screen() -> dict:
     for e in cal["events"][:6]:
         events += wrap(f"{'today' if e['all_day'] else _hm(e['start'])} {e['title']}", 2)
     pages.append({"title": "CALENDAR", "lines": events or ["No events in 24h." if cal["ok"] else "Calendar offline."]})
-    last = db.query("SELECT answer FROM ai_history ORDER BY id DESC LIMIT 1")
+    last = db.query("SELECT answer FROM ai_history WHERE profile=? ORDER BY id DESC LIMIT 1", (profile,))
     if last:
         pages.append({"title": "LAST ANSWER", "lines": wrap(last[0]["answer"])})
     return {"time": f"{datetime.fromisoformat(snap['now']):%H:%M}", "approvals": snap["pending_approvals"],
@@ -77,12 +77,12 @@ def health():
     return {"status": "ok"}
 
 
-@app.get("/device/screen", dependencies=[Depends(require_device)])
-def get_screen():
-    return screen()
+@app.get("/device/screen")
+def get_screen(profile: str = Depends(require_device)):
+    return screen(profile)
 
 
-def handle_voice(pcm: bytes) -> dict:
+def handle_voice(pcm: bytes, profile: str = "n") -> dict:
     buf = io.BytesIO()
     with wave.open(buf, "wb") as w:
         w.setnchannels(1)
@@ -92,12 +92,12 @@ def handle_voice(pcm: bytes) -> dict:
     heard = openrouter.transcribe(buf.getvalue())
     if not heard:
         raise AppError(422, "no_speech", "Did not catch that")
-    result = agent.ask(heard, "fast", short=True)
+    result = agent.ask(heard, "fast", short=True, profile=profile)
     return {"heard": wrap(heard, 4), "answer": wrap(result["answer"])}
 
 
-@app.post("/device/voice", dependencies=[Depends(require_device)])
-async def voice(request: Request):
+@app.post("/device/voice")
+async def voice(request: Request, profile: str = Depends(require_device)):
     """Body: raw little-endian PCM16, 16 kHz, mono."""
     pcm = bytearray()
     async for chunk in request.stream():
@@ -112,4 +112,4 @@ async def voice(request: Request):
     if len(_voice_calls) >= VOICE_PER_HOUR:
         raise AppError(429, "rate_limited", "Hourly voice limit reached")
     _voice_calls.append(now)
-    return await run_in_threadpool(handle_voice, bytes(pcm[: len(pcm) // 2 * 2]))
+    return await run_in_threadpool(handle_voice, bytes(pcm[: len(pcm) // 2 * 2]), profile)
