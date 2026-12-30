@@ -14,6 +14,9 @@ class Settings(BaseSettings):
     timezone: str = "America/Toronto"
     db_path: Path = Path("data/inferno.db")
     openrouter_api_key: str = ""
+    tavily_api_key: str = ""
+    allow_paid_models: bool = False
+    max_agent_hops: int = 8
     llm_base_url: str = "https://openrouter.ai/api/v1"
     llm_model_fast: str = "openrouter/free"
     llm_model_deep: str = "openrouter/free"
@@ -42,11 +45,18 @@ class Settings(BaseSettings):
 
     @field_validator("llm_model_fast", "llm_model_deep", "stt_model")
     @classmethod
-    def free_model_only(cls, v: str) -> str:
+    def valid_model_id(cls, v: str) -> str:
         model = v.strip()
-        if model != "openrouter/free" and not model.endswith(":free"):
-            raise ValueError("Inferno only permits OpenRouter free models: use openrouter/free or a model ending in :free")
+        if not model or len(model) > 160:
+            raise ValueError("Model ID must be a non-empty OpenRouter model identifier")
         return model
+
+    @field_validator("max_agent_hops")
+    @classmethod
+    def valid_hops(cls, v: int) -> int:
+        if not 1 <= v <= 12:
+            raise ValueError("MAX_AGENT_HOPS must be between 1 and 12")
+        return v
 
     @field_validator("timezone")
     @classmethod
