@@ -1,5 +1,4 @@
 """Profile-isolated personal Brain: durable knowledge, research reading lists and live briefings."""
-from datetime import date
 import json
 import re
 import xml.etree.ElementTree as ET
@@ -42,10 +41,11 @@ def update_item(profile: str, item_id: int, status: str) -> dict:
     p = _profile(profile)
     if status not in ("active", "archived", "done"):
         raise ValueError("invalid status")
-    changed = db.execute("UPDATE brain_items SET status=?,updated_at=? WHERE id=? AND profile=?",
-                         (status, db.now_iso(), item_id, p))
-    if not changed:
+    exists = db.query("SELECT id FROM brain_items WHERE id=? AND profile=?", (item_id, p))
+    if not exists:
         return {"ok": False, "error": "item_not_found"}
+    db.execute("UPDATE brain_items SET status=?,updated_at=? WHERE id=? AND profile=?",
+               (status, db.now_iso(), item_id, p))
     return {"ok": True, "id": item_id, "status": status}
 
 
@@ -163,7 +163,7 @@ def market_snapshot() -> dict:
 
 def daily_brief(profile: str, refresh: bool = False) -> dict:
     p = _profile(profile)
-    today = date.today().isoformat()
+    today = db.now().date().isoformat()
     if not refresh:
         cached = db.query("SELECT content_json FROM brain_briefs WHERE profile=? AND brief_date=?", (p, today))
         if cached:
