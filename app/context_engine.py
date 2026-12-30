@@ -41,7 +41,7 @@ def build_now_snapshot(profile: str = "n") -> dict:
         calendar = {"ok": False, "error": exc.code, "message": exc.message, "events": []}
     for block in (current, nxt):
         if block:
-            block["open_tasks"] = services.list_tasks(block["course"])[:5]
+            block["open_tasks"] = services.list_tasks(block["course"], profile=profile)[:5]
     location = db.query("SELECT zone,lat,lon,updated_at FROM location_state WHERE id=1")
     return {
         "profile": profile.upper(),
@@ -51,6 +51,6 @@ def build_now_snapshot(profile: str = "n") -> dict:
         "next_class": nxt,
         "location": location[0] if location else None,
         "calendar": calendar,
-        "tasks": services.list_tasks()[:15],
+        "tasks": services.list_tasks(profile=profile)[:15],
         "pending_approvals": db.query("SELECT COUNT(*) n FROM pending_approvals WHERE status='pending'")[0]["n"],
     }
