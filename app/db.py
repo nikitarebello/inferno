@@ -84,6 +84,9 @@ def init_db() -> None:
         c.execute("PRAGMA journal_mode=WAL")
         c.executescript(SCHEMA)
         c.executescript(BRAIN_SCHEMA)
+        history_columns = {row[1] for row in c.execute("PRAGMA table_info(ai_history)")}
+        if "profile" not in history_columns:
+            c.execute("ALTER TABLE ai_history ADD COLUMN profile TEXT NOT NULL DEFAULT 'n'")
 
 def query(sql: str, args: tuple = ()) -> list[dict]:
     with get_conn() as c:
