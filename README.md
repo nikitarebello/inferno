@@ -137,6 +137,27 @@ inf undo 1
 ```
 Deleting a repeating event removes **all** repeats; the approval says so. Undo restores it.
 
+## N's Brain and M's Brain
+
+The dashboard has two isolated Brain profiles. Each profile has its own persistent memories, interests, goals, projects, research-paper reading list and daily briefing cache. The existing timetable, tasks and course notes remain as before; the Brain tables are separate and profile-scoped.
+
+- **Research discovery:** arXiv latest-submission search, matched against saved interests. N starts with quantum computing, photonics and optics; M starts with broad science/technology interests until their own interests are added. Discovery does not automatically add papers to a reading list.
+- **Reading list:** explicitly save a discovered paper, then track it as To read, Reading, Read or Archived.
+- **Live web search:** DuckDuckGo HTML results, with source links. Treat snippets as leads and verify important claims at the original source.
+- **Markets:** Yahoo Finance chart quotes for NVIDIA and Tesla plus the S&P 500. Anthropic is privately held and has no public stock ticker, so it is not represented as a tradable quote.
+- **Persistent context:** save memories, projects, interests and goals. The selected profile's saved context is supplied to the AI assistant, and the assistant has tools to save/retrieve Brain context, discover papers, search the web and fetch market snapshots.
+
+The daily briefing job refreshes both profiles at **07:00 in the server's local timezone**. It stores the five newest matching arXiv discoveries and market snapshot for the dashboard. It does not send a push notification or email yet; open the dashboard to view the brief. To run it manually:
+
+```bash
+cd ~/inferno
+.venv/bin/python scripts/daily_brief.py
+sudo systemctl status hp-context-brain.timer --no-pager
+sudo systemctl start hp-context-brain.service
+```
+
+The live search, arXiv and quote sources are external free endpoints and can rate-limit, change format or be temporarily unavailable. Market data can be delayed and is informational, not trading-grade. For a more robust news search, paper indexing beyond arXiv, financial fundamentals, and alert delivery, add dedicated provider API keys later. No provider API keys beyond the existing OpenRouter key are required for this first implementation.
+
 ## ESP32 display
 
 ### Parts
