@@ -38,7 +38,7 @@ def _clean(value):
 
 
 def _fetch_topic(topic, query, limit):
-    params = {"search_query": f"all:{query}", "start": 0, "max_results": limit,
+    params = {"search_query": f"all:({query})", "start": 0, "max_results": limit,
               "sortBy": "submittedDate", "sortOrder": "descending"}
     response = httpx.get(ARXIV, params=params, headers=UA, timeout=25,
                          follow_redirects=True)
