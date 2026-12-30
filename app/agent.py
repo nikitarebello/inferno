@@ -63,7 +63,7 @@ HANDLERS = {
         a["title"], a.get("course_code"), a.get("due_iso"), a.get("details", ""), actor="agent", profile=a.get("_profile", "n")),
     "complete_task": lambda a: services.complete_task(int(a["task_id"]), actor="agent", profile=a.get("_profile", "n")),
     "add_course_note": lambda a: services.add_note(a["course_code"], a["body"], actor="agent"),
-    "get_course_summary": lambda a: services.course_summary(a["course_code"]),
+    "get_course_summary": lambda a: services.course_summary(a["course_code"], profile=a.get("_profile", "n")),
     "import_quercus_deadlines": lambda a: services.import_quercus(actor="agent"),
     "brain_save": lambda a: brain.add_item(a.get("_profile", "n"), a["kind"], a["title"], a.get("body", "")),
     "brain_list": lambda a: brain.list_items(a.get("_profile", "n"), a.get("kind")),
@@ -122,7 +122,7 @@ def ask(prompt: str, task: str = "fast", short: bool = False, profile: str = "n"
         for call in calls:
             name = call["function"]["name"]
             raw_args = call["function"].get("arguments") or "{}"
-            if name in {"get_now", "brain_save", "brain_list", "research_discover", "research_save", "list_tasks", "add_task", "complete_task"}:
+            if name in {"get_now", "brain_save", "brain_list", "research_discover", "research_save", "list_tasks", "add_task", "complete_task", "get_course_summary"}:
                 args = json.loads(raw_args)
                 args["_profile"] = profile
                 raw_args = json.dumps(args)
