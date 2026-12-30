@@ -208,7 +208,6 @@ def ask(a: Ask):
     return agent.ask(a.prompt, a.route, profile=a.profile)
 
 
-app.include_router(api)
 
 
 class BrainItem(BaseModel):
@@ -281,3 +280,6 @@ def brain_market(profile: Literal["n", "m"]):
 @api.get("/brain/{profile}/brief")
 def brain_brief(profile: Literal["n", "m"], refresh: bool = False):
     return brain.daily_brief(profile, refresh)
+
+
+app.include_router(api)
