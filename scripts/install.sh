@@ -18,7 +18,7 @@ python3 -m venv .venv
 
 [ -f .env ] || cp .env.example .env
 chmod 600 .env
-for key in API_BEARER_TOKEN DEVICE_TOKEN; do
+for key in API_BEARER_TOKEN DEVICE_TOKEN DEVICE_TOKEN_N DEVICE_TOKEN_M; do
   if grep -q "^${key}=$" .env; then
     sed -i "s/^${key}=$/${key}=$(python3 -c 'import secrets;print(secrets.token_urlsafe(32))')/" .env
   fi
