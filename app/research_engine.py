@@ -248,7 +248,7 @@ Primary source: {item['url']}
                     "format_warning": "Model output could not be parsed as structured JSON."}
     analysis["source_url"] = item["url"]
     analysis["evidence_level"] = evidence_level
-    analysis["verification_status"] = "abstract_only_unverified"
+    analysis["verification_status"] = "not_independently_verified"
     now = db.now_iso()
     db.execute("UPDATE brain_research SET status='analyzed',analysis_json=?,analyzed_at=? "
                "WHERE profile=? AND source_id=?", (json.dumps(analysis), now, p, source_id))
