@@ -139,7 +139,7 @@ Deleting a repeating event removes **all** repeats; the approval says so. Undo r
 
 ## N's Brain and M's Brain
 
-The dashboard has two isolated Brain profiles. Each profile has its own persistent memories, interests, goals, projects, research-paper reading list and daily briefing cache. The existing timetable, tasks and course notes remain as before; the Brain tables are separate and profile-scoped.
+The dashboard now opens with a simple user chooser, like a multi-user streaming service. Choose N's space or M's space; each space shows only that person's timetable, to-do list and Brain. The AI assistant remains a shared top-level feature, and its conversations use the currently selected profile's context. Timetable CSVs, Brain records, research lists, AI history and to-do tasks are profile-scoped. Apple Calendar and approval requests remain shared for now.
 
 - **Research discovery:** arXiv latest-submission search, matched against saved interests. N starts with quantum computing, photonics and optics; M starts with broad science/technology interests until their own interests are added. Discovery does not automatically add papers to a reading list.
 - **Reading list:** explicitly save a discovered paper, then track it as To read, Reading, Read or Archived.
