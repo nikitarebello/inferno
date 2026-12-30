@@ -30,7 +30,7 @@ for f in deploy/systemd/*; do
   sed -e "s|@USER@|$RUN_USER|g" -e "s|@DIR@|$DIR|g" "$f" | sudo tee "/etc/systemd/system/$(basename "$f")" >/dev/null
 done
 sudo systemctl daemon-reload
-sudo systemctl enable --now hp-context-server hp-context-device hp-context-backup.timer
+sudo systemctl enable --now hp-context-server hp-context-device hp-context-backup.timer hp-context-brain.timer
 sleep 3
 curl -fsS http://127.0.0.1:8000/health && echo
 echo "Done. Next: put OPENROUTER_API_KEY in .env, run .venv/bin/python scripts/setup_apple.py, then restart."
