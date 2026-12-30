@@ -52,6 +52,17 @@ CREATE TABLE IF NOT EXISTS brain_papers(
  category TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'saved',
  added_at TEXT NOT NULL, UNIQUE(profile,source_id));
 CREATE INDEX IF NOT EXISTS idx_brain_papers_profile ON brain_papers(profile,status);
+CREATE TABLE IF NOT EXISTS brain_research(
+ id INTEGER PRIMARY KEY, profile TEXT NOT NULL CHECK(profile IN ('n','m')),
+ source_id TEXT NOT NULL, title TEXT NOT NULL, authors TEXT NOT NULL DEFAULT '',
+ abstract TEXT NOT NULL DEFAULT '', url TEXT NOT NULL, pdf_url TEXT NOT NULL DEFAULT '',
+ published_at TEXT NOT NULL DEFAULT '', categories TEXT NOT NULL DEFAULT '',
+ topic TEXT NOT NULL DEFAULT '', relevance_score INTEGER NOT NULL DEFAULT 0,
+ matched_interests_json TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'discovered',
+ analysis_json TEXT, discovered_at TEXT NOT NULL, analyzed_at TEXT,
+ UNIQUE(profile,source_id));
+CREATE INDEX IF NOT EXISTS idx_brain_research_profile_score
+ ON brain_research(profile,relevance_score,published_at);
 CREATE TABLE IF NOT EXISTS brain_briefs(
  id INTEGER PRIMARY KEY, profile TEXT NOT NULL CHECK(profile IN ('n','m')),
  brief_date TEXT NOT NULL, content_json TEXT NOT NULL, created_at TEXT NOT NULL,
