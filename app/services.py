@@ -31,7 +31,7 @@ def add_task(title: str, course_code: str | None = None, due_iso: str | None = N
     cid = course_id(course_code) if course_code else None
     due = apple_cal.parse_dt(due_iso).isoformat(timespec="seconds") if due_iso else None
     tid = db.execute("INSERT INTO tasks(course_id,title,details,due_at,created_at,profile) VALUES(?,?,?,?,?,?)",
-                     (cid, title.strip(), details, due, db.now_iso(), profile)
+                     (cid, title.strip(), details, due, db.now_iso(), profile))
     db.log_action("add_task", {"title": title, "course": course_code, "due": due, "profile": profile}, {"id": tid}, actor)
     return {"id": tid, "title": title.strip(), "course": course_code, "due_at": due}
 
