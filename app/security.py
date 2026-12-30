@@ -20,5 +20,16 @@ def require_api(creds=Depends(bearer)) -> None:
     _check(creds, get_settings().api_bearer_token, "API_BEARER_TOKEN")
 
 
-def require_device(creds=Depends(bearer)) -> None:
-    _check(creds, get_settings().device_token, "DEVICE_TOKEN")
+def require_device(creds=Depends(bearer)) -> str:
+    settings = get_settings()
+    if creds is None:
+        raise AppError(401, "unauthorized", "Missing device bearer token")
+    candidates = [
+        ("n", settings.device_token_n),
+        ("m", settings.device_token_m),
+        ("n", settings.device_token),
+    ]
+    for profile, expected in candidates:
+        if len(expected) >= 24 and hmac.compare_digest(creds.credentials.encode(), expected.encode()):
+            return profile
+    raise AppError(401, "unauthorized", "Unknown device token")
