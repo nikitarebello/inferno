@@ -200,7 +200,7 @@ Return a valid JSON object with keys:
 "what_the_abstract_does_not_establish", "relevance_to_profile", "novelty_assessment",
 "verification_status", "follow_up_questions".
 Use arrays of concise strings where appropriate. Explain equations and proof steps only when supported by the supplied text. Quote or refer to section/equation labels only if visible in the supplied text. If key proof details are absent, explicitly say so.
-Never invent a theorem, proof, experimental result, author claim, equation, or validation. Explicitly distinguish authors' claims from independently verified facts. Set verification_status to "abstract_only_unverified" unless independent verification evidence is included (none is supplied here).
+Never invent a theorem, proof, experimental result, author claim, equation, or validation. Explicitly distinguish authors' claims from independently verified facts. Set verification_status to "not_independently_verified"; reading a paper is not the same as independently checking its proof or result.
 Do not say that an AI solved a problem unless the abstract explicitly supports that and identifies the contribution.
 Profile interests: {json.dumps(brain._interests(p))}
 Title: {item['title']}
@@ -208,6 +208,7 @@ Authors: {item['authors']}
 Date: {item['published_at']}
 Categories: {item['categories']}
 Abstract: {item['abstract']}
+Available paper text (may be truncated): {evidence}
 Primary source: {item['url']}
 """
     message = openrouter.chat(settings.llm_model_deep, [
