@@ -284,5 +284,5 @@ def test_research_engine_is_profile_isolated_and_analysis_is_cautious(client, mo
     result = client.post("/brain/n/research/2601.12345/analyze", headers=H)
     assert result.status_code == 200
     assert result.json()["evidence_level"] == "title_and_abstract_only"
-    assert result.json()["analysis"]["verification_status"] == "abstract_only_unverified"
+    assert result.json()["analysis"]["verification_status"] == "not_independently_verified"
     assert client.get("/brain/m/research/2601.12345", headers=H).status_code == 404
