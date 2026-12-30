@@ -32,8 +32,8 @@ Voice pipeline: hold button -> ESP32 streams 16 kHz audio -> server transcribes 
 
 ### 1. Accounts and keys
 
-Inferno defaults to `openrouter/free` for both chat routes and `fish-audio/transcribe-2-pro:free` for voice transcription. The app rejects non-free model IDs, including custom model overrides, so it cannot silently fall back to a paid model. Free endpoints may be busy or rate-limited.
-1. **OpenRouter**: create a key at https://openrouter.ai/settings/keys. Inferno is configured to use only free model routes; do not add credits if you want to remain strictly free.
+Inferno defaults to `openrouter/free` for both chat routes and `fish-audio/transcribe-2-pro:free` for voice transcription. Paid model IDs are blocked by default. Set ALLOW_PAID_MODELS=true to explicitly permit paid OpenRouter models; this can incur charges. Free endpoints may be busy or rate-limited.
+1. **OpenRouter**: create a key at https://openrouter.ai/settings/keys. OpenRouter is the single model gateway. Keep ALLOW_PAID_MODELS=false for free-only use, or explicitly enable paid models and choose model IDs in .env.
 2. **Apple**: at https://account.apple.com > Sign-In and Security > App-Specific Passwords, create one named `inferno` (needs two-factor authentication). Never use your normal password.
 3. **Tailscale**: create a free account. In the admin console, DNS page, enable **MagicDNS** and **HTTPS Certificates**.
 
@@ -54,6 +54,31 @@ grep -q "systemd=true" /etc/wsl.conf 2>/dev/null || printf '[boot]\nsystemd=true
 ```
 PowerShell: `wsl --shutdown`, then reopen Ubuntu. `ps -p 1 -o comm=` must print `systemd`.
 
+### Configure model and search keys
+
+The keys belong on the computer/Ubuntu instance running the Inferno server, not on every browser laptop or ESP32. Client laptops only need the server URL and API bearer token.
+
+- OpenRouter (required): https://openrouter.ai/settings/keys — powers the LLM, tool calls and research explanations.
+- Tavily (optional): https://tavily.com/ — improves live web/news search. If omitted, Inferno uses its no-key DuckDuckGo fallback.
+
+On Ubuntu/WSL, from the repository directory:
+
+```bash
+bash scripts/configure-keys.sh
+sudo systemctl restart hp-context-server hp-context-device
+sudo systemctl status hp-context-server --no-pager -l
+```
+
+On Windows PowerShell 7+, from the repository directory:
+
+```powershell
+.\scripts\configure-keys.ps1
+```
+
+If the server runs inside WSL, the recommended method is to run the Ubuntu script inside WSL. After editing keys, restart the WSL systemd services from Ubuntu. Never paste keys into chat, commit .env, or put server keys in ESP32 firmware.
+
+Paid models are disabled by default. To use stronger OpenRouter models, the setup script asks for explicit confirmation and lets you set LLM_MODEL_FAST and LLM_MODEL_DEEP. Check the provider's current model catalogue and pricing before enabling; requests can incur charges.
+
 ### 4. Install the server
 Put `inferno.zip` in the laptop's Windows Downloads folder. In Ubuntu:
 ```bash
@@ -61,7 +86,7 @@ sudo apt-get update && sudo apt-get install -y unzip nano
 WINHOME="$(wslpath "$(cmd.exe /c 'echo %USERPROFILE%' 2>/dev/null | tr -d '\r')")"
 cd ~ && unzip "$WINHOME/Downloads/inferno.zip" && cd ~/inferno
 bash scripts/install.sh
-nano .env                                  # paste OPENROUTER_API_KEY
+bash scripts/configure-keys.sh               # securely enter OpenRouter + optional Tavily keys
 .venv/bin/python scripts/setup_apple.py    # Apple ID, app password, pick calendar
 sudo systemctl restart hp-context-server hp-context-device
 ```
@@ -139,7 +164,7 @@ Deleting a repeating event removes **all** repeats; the approval says so. Undo r
 
 ## N's Brain and M's Brain
 
-The dashboard now opens with a simple user chooser, like a multi-user streaming service. Choose N's space or M's space; each space shows only that person's timetable, to-do list and Brain. The AI assistant remains a shared top-level feature, and its conversations use the currently selected profile's context. Timetable CSVs, Brain records, research lists, AI history and to-do tasks are profile-scoped. Apple Calendar and approval requests remain shared for now.
+The dashboard now opens with a simple user chooser, like a multi-user streaming service. Choose N's space or M's space; each space shows only that person's timetable, to-do list and Brain. The AI assistant remains a shared top-level feature, and its conversations use the currently selected profile's context. Timetable CSVs, Brain records, research lists, AI history and to-do tasks are profile-scoped. The course catalogue, dynamic schedule/course-note tables, Apple Calendar, location state and approval requests are still shared; do not store private profile-specific information in those shared areas.
 
 - **Shared core interests in both Brains:** technology and semiconductor stocks; quantum mechanics and quantum information; particle/high-energy physics; consciousness and neuroscience; mathematics; and AI for scientific discovery. Each profile can add its own interests without losing this shared core.
 - **Research discovery:** arXiv latest-submission search matched against each Brain's interests, with up to 12 new candidates in a daily brief. Discovery never silently adds papers to a reading list.
@@ -163,7 +188,7 @@ sudo systemctl status hp-context-brain.timer --no-pager
 sudo systemctl start hp-context-brain.service
 ```
 
-The live search, arXiv and quote sources are external free endpoints and can rate-limit, change format or be temporarily unavailable. Market data can be delayed and is informational, not trading-grade. For a more robust news search, paper indexing beyond arXiv, financial fundamentals, and alert delivery, add dedicated provider API keys later. No provider API keys beyond the existing OpenRouter key are required for this first implementation.
+The live search, arXiv and quote sources are external services and can rate-limit, change format or be temporarily unavailable. Market data can be delayed and is informational, not trading-grade. Tavily is an optional search provider; when TAVILY_API_KEY is configured, Inferno uses its advanced search endpoint and falls back to DuckDuckGo if unavailable. The research index currently uses arXiv plus web announcements, not a comprehensive scholarly database.
 
 ## ESP32 display
 
