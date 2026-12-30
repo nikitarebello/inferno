@@ -170,7 +170,13 @@ def daily_brief(profile: str, refresh: bool = False) -> dict:
             return json.loads(cached[0]["content_json"])
     papers = discover_papers(p, 5)
     market = market_snapshot()
+    try:
+        news = web_search("latest world news today major developments", 6)
+        company_news = web_search("Anthropic AI company latest news", 4)
+    except RuntimeError:
+        news, company_news = [], []
     content = {"profile": p.upper(), "date": today, "papers": papers, "market": market,
+               "world_news": news, "company_news": company_news,
                "interests": _interests(p),
                "projects": list_items(p, "project")[:10],
                "goals": list_items(p, "goal")[:10]}
