@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, FastAPI
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, model_validator
 
-from . import agent, brain, context_engine, db, services, timetable
+from . import agent, brain, context_engine, db, research_engine, services, timetable
 from .common import install_error_handlers, lifespan
 from .config import get_settings
 from .connectors import apple_cal
@@ -271,6 +271,30 @@ def brain_search(profile: Literal["n", "m"], q: str):
     if len(q.strip()) < 2:
         return {"results": []}
     return {"query": q, "results": brain.web_search(q)}
+
+
+@api.get("/brain/{profile}/research")
+def brain_research_reports(profile: Literal["n", "m"], limit: int = 30):
+    return research_engine.list_reports(profile, limit)
+
+
+@api.post("/brain/{profile}/research/discover")
+def brain_research_discover(profile: Literal["n", "m"], limit: int = 20):
+    return research_engine.discover(profile, limit)
+
+
+@api.post("/brain/{profile}/research/{source_id}/analyze")
+def brain_research_analyze(profile: Literal["n", "m"], source_id: str):
+    return research_engine.analyze(profile, source_id)
+
+
+@api.get("/brain/{profile}/research/{source_id}")
+def brain_research_report(profile: Literal["n", "m"], source_id: str):
+    report = research_engine.get_report(profile, source_id)
+    if report is None:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail="Research item not found")
+    return report
 
 
 @api.get("/brain/{profile}/market")
