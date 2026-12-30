@@ -95,6 +95,7 @@ def _system_prompt(short: bool, profile: str) -> str:
         "For current facts, news, market quotes or discoveries, use live_web_search, research_discover or market_snapshot; never present stale model knowledge as live. "
         "Include source URLs returned by search. Use brain_save when the user asks you to remember a durable fact, project, interest or goal. "
         "Use brain_list to recall saved context. Never add a paper to the reading list unless the user asks. Keep N and M Brain data isolated.")
+    text += "\n\n" + brain.context_for_prompt(profile)
     if short:
         text += " Your answer is shown on a tiny 128x64 screen: at most 60 words, plain ASCII, no markdown."
     return text
