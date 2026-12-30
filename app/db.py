@@ -84,6 +84,10 @@ def init_db() -> None:
         c.execute("PRAGMA journal_mode=WAL")
         c.executescript(SCHEMA)
         c.executescript(BRAIN_SCHEMA)
+        task_columns = {row[1] for row in c.execute("PRAGMA table_info(tasks)")}
+        if "profile" not in task_columns:
+            c.execute("ALTER TABLE tasks ADD COLUMN profile TEXT NOT NULL DEFAULT 'n'")
+        c.execute("CREATE INDEX IF NOT EXISTS idx_tasks_profile_done ON tasks(profile,done_at)")
         history_columns = {row[1] for row in c.execute("PRAGMA table_info(ai_history)")}
         if "profile" not in history_columns:
             c.execute("ALTER TABLE ai_history ADD COLUMN profile TEXT NOT NULL DEFAULT 'legacy'")
