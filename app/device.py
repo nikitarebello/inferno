@@ -68,7 +68,7 @@ def screen(profile: str = "n") -> dict:
     last = db.query("SELECT answer FROM ai_history WHERE profile=? ORDER BY id DESC LIMIT 1", (profile,))
     if last:
         pages.append({"title": "LAST ANSWER", "lines": wrap(last[0]["answer"])})
-    return {"time": f"{datetime.fromisoformat(snap['now']):%H:%M}", "approvals": snap["pending_approvals"],
+    return {"profile": profile.upper(), "time": f"{datetime.fromisoformat(snap['now']):%H:%M}", "approvals": snap["pending_approvals"],
             "pages": pages}
 
 
