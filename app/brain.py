@@ -50,10 +50,38 @@ def update_item(profile: str, item_id: int, status: str) -> dict:
 
 
 def _interests(profile: str) -> list[str]:
+    # Shared core themes are tracked in both spaces; saved interests extend them.
+    core = ["technology stocks and semiconductor industry", "quantum mechanics and quantum information",
+            "particle physics and high-energy physics", "consciousness and neuroscience",
+            "mathematics and AI-discovered proofs", "AI for scientific discovery"]
     saved = [x["title"] for x in list_items(profile, "interest")]
-    if saved:
-        return saved
-    return ["quantum computing", "photonics", "optics"] if profile == "n" else ["technology", "science", "world news"]
+    personal = ["photonics", "optics", "robotics"] if profile == "n" else []
+    return list(dict.fromkeys(core + personal + saved))
+
+
+def ai_discovery_radar() -> dict:
+    """Collect candidate reports; a headline is never treated as a verified proof."""
+    queries = {
+        "mathematics": "AI solved mathematical problem theorem proof new result 2026",
+        "physics": "AI discovered physics result theoretical proof quantum particle physics 2026",
+        "consciousness": "AI consciousness research neuroscience theory new findings 2026",
+        "frontier_models": "OpenAI Anthropic Google DeepMind mathematical reasoning proof discovery 2026",
+    }
+    feeds = {}
+    for topic, query in queries.items():
+        try:
+            feeds[topic] = web_search(query, 6)
+        except RuntimeError:
+            feeds[topic] = []
+    return {
+        "as_of": db.now_iso(),
+        "items": feeds,
+        "interpretation_policy": (
+            "These are candidate reports, not confirmed AI solutions. A claim is only verified after "
+            "checking the original paper or institution announcement, identifying the exact problem, "
+            "reading the proof or derivation, and checking independent expert review where available."
+        ),
+    }
 
 
 def discover_papers(profile: str, limit: int = 5) -> list[dict]:
@@ -138,10 +166,16 @@ def web_search(query: str, limit: int = 8) -> list[dict]:
 
 
 def market_snapshot() -> dict:
-    """Yahoo chart endpoint for public tickers. Anthropic is private and has no public ticker."""
-    result = {"as_of": db.now_iso(), "companies": [], "indices": [], "note":
-              "Anthropic is privately held and has no publicly traded stock ticker."}
-    symbols = [("NVIDIA", "NVDA"), ("Tesla", "TSLA"), ("S&P 500", "^GSPC")]
+    """Latest available public quotes for a technology-focused watchlist."""
+    result = {"as_of": db.now_iso(), "companies": [], "indices": [],
+              "note": "Quotes may be delayed. Anthropic is privately held and has no public ticker."}
+    symbols = [
+        ("NVIDIA", "NVDA"), ("Microsoft", "MSFT"), ("Alphabet", "GOOGL"),
+        ("Amazon", "AMZN"), ("Meta", "META"), ("Tesla", "TSLA"),
+        ("AMD", "AMD"), ("Taiwan Semiconductor", "TSM"), ("Broadcom", "AVGO"),
+        ("Palantir", "PLTR"), ("Oracle", "ORCL"), ("ASML", "ASML"),
+        ("S&P 500", "^GSPC"), ("NASDAQ Composite", "^IXIC")
+    ]
     for name, symbol in symbols:
         try:
             r = httpx.get(f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}",
@@ -156,7 +190,7 @@ def market_snapshot() -> dict:
                    "change": change, "change_percent": pct, "market_state": meta.get("marketState")}
             (result["indices"] if symbol.startswith("^") else result["companies"]).append(row)
         except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError):
-            result["companies" if not symbol.startswith("^") else "indices"].append(
+            result["indices" if symbol.startswith("^") else "companies"].append(
                 {"name": name, "symbol": symbol, "error": "Quote currently unavailable"})
     return result
 
@@ -168,16 +202,18 @@ def daily_brief(profile: str, refresh: bool = False) -> dict:
         cached = db.query("SELECT content_json FROM brain_briefs WHERE profile=? AND brief_date=?", (p, today))
         if cached:
             return json.loads(cached[0]["content_json"])
-    papers = discover_papers(p, 5)
+    papers = discover_papers(p, 12)
     market = market_snapshot()
     try:
         news = web_search("latest world news today major developments", 6)
-        company_news = web_search("Anthropic AI company latest news", 4)
+        company_news = web_search("latest technology company AI semiconductor chip industry news", 8)
+        quantum_news = web_search("latest quantum mechanics quantum computing particle physics CERN research news", 8)
     except RuntimeError:
-        news, company_news = [], []
+        news, company_news, quantum_news = [], [], []
+    radar = ai_discovery_radar()
     content = {"profile": p.upper(), "date": today, "papers": papers, "market": market,
-               "world_news": news, "company_news": company_news,
-               "interests": _interests(p),
+               "world_news": news, "company_news": company_news, "quantum_physics_news": quantum_news,
+               "ai_discovery_radar": radar, "interests": _interests(p),
                "projects": list_items(p, "project")[:10],
                "goals": list_items(p, "goal")[:10]}
     db.execute("INSERT INTO brain_briefs(profile,brief_date,content_json,created_at) VALUES(?,?,?,?) "
