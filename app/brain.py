@@ -181,7 +181,7 @@ def web_search(query: str, limit: int = 8) -> list[dict]:
     html = r.text
     blocks = re.findall(r'<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>(.*?)</a>.*?'
                         r'<a[^>]+class="result__snippet"[^>]*>(.*?)</a>', html, re.S)
-    clean = lambda s: re.sub(r"\\s+", " ", re.sub(r"<[^>]+>", "", s)).strip()
+    clean = lambda s: re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", s)).strip()
     return [{"url": u, "title": clean(t), "snippet": clean(s), "provider": "duckduckgo"}
             for u, t, s in blocks[:limit]]
 
