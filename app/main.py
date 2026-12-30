@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, FastAPI
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, model_validator
 
-from . import agent, context_engine, db, services, timetable
+from . import agent, brain, context_engine, db, services, timetable
 from .common import install_error_handlers, lifespan
 from .config import get_settings
 from .connectors import apple_cal
@@ -209,3 +209,75 @@ def ask(a: Ask):
 
 
 app.include_router(api)
+
+
+class BrainItem(BaseModel):
+    kind: Literal["memory", "project", "interest", "goal"]
+    title: str = Field(min_length=1, max_length=240)
+    body: str = Field(default="", max_length=10000)
+
+
+class PaperSave(BaseModel):
+    source_id: str
+    title: str
+    url: str
+    authors: str = ""
+    summary: str = ""
+    published_at: str = ""
+    category: str = ""
+
+
+class PaperStatus(BaseModel):
+    status: Literal["reading", "read", "to_read", "archived"]
+
+
+@api.get("/brain/{profile}/items")
+def brain_items(profile: Literal["n", "m"], kind: str | None = None):
+    return brain.list_items(profile, kind)
+
+
+@api.post("/brain/{profile}/items", status_code=201)
+def brain_add_item(profile: Literal["n", "m"], item: BrainItem):
+    return brain.add_item(profile, item.kind, item.title, item.body)
+
+
+@api.patch("/brain/{profile}/items/{item_id}")
+def brain_update_item(profile: Literal["n", "m"], item_id: int, status: str):
+    return brain.update_item(profile, item_id, status)
+
+
+@api.get("/brain/{profile}/papers/discover")
+def brain_discover(profile: Literal["n", "m}", limit: int = 5):
+    return {"papers": brain.discover_papers(profile, limit)}
+
+
+@api.get("/brain/{profile}/papers")
+def brain_papers(profile: Literal["n", "m"], status: str | None = None):
+    return brain.list_papers(profile, status)
+
+
+@api.post("/brain/{profile}/papers", status_code=201)
+def brain_save_paper(profile: Literal["n", "m"], paper: PaperSave):
+    return brain.save_paper(profile, paper.model_dump())
+
+
+@api.patch("/brain/{profile}/papers/{paper_id}")
+def brain_update_paper(profile: Literal["n", "m"], paper_id: int, update: PaperStatus):
+    return brain.set_paper_status(profile, paper_id, update.status)
+
+
+@api.get("/brain/{profile}/search")
+def brain_search(profile: Literal["n", "m"], q: str):
+    if len(q.strip()) < 2:
+        return {"results": []}
+    return {"query": q, "results": brain.web_search(q)}
+
+
+@api.get("/brain/{profile}/market")
+def brain_market(profile: Literal["n", "m"]):
+    return brain.market_snapshot()
+
+
+@api.get("/brain/{profile}/brief")
+def brain_brief(profile: Literal["n", "m"], refresh: bool = False):
+    return brain.daily_brief(profile, refresh)
