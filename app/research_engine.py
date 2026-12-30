@@ -3,6 +3,7 @@
 Discovery uses primary scholarly metadata (arXiv). AI analysis is a reading aid,
 not a proof checker: it must disclose evidence limits and never certify a result.
 """
+import hashlib
 import json
 import re
 import xml.etree.ElementTree as ET
@@ -100,6 +101,24 @@ def discover(profile, limit=20):
                     candidates[item["source_id"]] = item
         except (httpx.HTTPError, ET.ParseError) as exc:
             errors[topic] = type(exc).__name__
+    # Lab announcements catch important results that have not yet appeared as arXiv papers.
+    try:
+        announcements = brain.web_search(
+            "(OpenAI OR Anthropic OR DeepMind OR Google) (mathematics proof OR theorem OR physics discovery OR scientific discovery)",
+            8)
+        for result in announcements:
+            url = result.get("url", "").strip()
+            if not url.startswith(("https://", "http://")):
+                continue
+            source_id = "web-" + hashlib.sha256(url.encode()).hexdigest()[:20]
+            candidates.setdefault(source_id, {
+                "source_id": source_id, "title": _clean(result.get("title")),
+                "authors": "", "abstract": _clean(result.get("snippet")),
+                "url": url, "pdf_url": "", "published_at": "",
+                "categories": ["web announcement"], "topic": "lab_announcements",
+            })
+    except RuntimeError:
+        errors["lab_announcements"] = "search_unavailable"
     saved = {x["source_id"] for x in db.query(
         "SELECT source_id FROM brain_papers WHERE profile=?", (p,))}
     existing = {x["source_id"] for x in db.query(
@@ -166,6 +185,8 @@ class _TextExtractor(HTMLParser):
 
 def _fetch_full_text(source_id):
     """Best-effort ar5iv HTML retrieval; return None when no readable full text exists."""
+    if source_id.startswith("web-"):
+        return None
     url = f"https://ar5iv.labs.arxiv.org/html/{quote(source_id, safe='')}"
     try:
         response = httpx.get(url, headers=UA, timeout=30, follow_redirects=True)
