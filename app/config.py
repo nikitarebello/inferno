@@ -24,6 +24,8 @@ class Settings(BaseSettings):
     apple_caldav_url: str = "https://caldav.icloud.com"
     api_bearer_token: str = ""
     device_token: str = ""
+    device_token_n: str = ""
+    device_token_m: str = ""
     quercus_ics_url: str = ""
 
     @field_validator("db_path", "apple_credentials_file", "apple_token_file")
