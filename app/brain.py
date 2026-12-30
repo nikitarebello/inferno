@@ -101,7 +101,7 @@ def save_paper(profile: str, paper: dict) -> dict:
         "VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(profile,source_id) DO NOTHING",
         (p, paper["source_id"], paper["title"], paper.get("authors", ""),
          paper.get("summary", ""), paper["url"], paper.get("published_at", ""),
-         paper.get("category", ""), "reading", db.now_iso()))
+         paper.get("category", ""), "to_read", db.now_iso()))
     row = db.query("SELECT * FROM brain_papers WHERE profile=? AND source_id=?", (p, paper["source_id"]))[0]
     return row
 
