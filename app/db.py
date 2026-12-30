@@ -83,7 +83,7 @@ def init_db() -> None:
     with get_conn() as c:
         c.execute("PRAGMA journal_mode=WAL")
         c.executescript(SCHEMA)
-    # Brain data is isolated by profile (N and M) and survives app upgrades.\n    c.executescript(BRAIN_SCHEMA)\n
+        c.executescript(BRAIN_SCHEMA)
 
 def query(sql: str, args: tuple = ()) -> list[dict]:
     with get_conn() as c:
