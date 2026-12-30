@@ -37,6 +37,28 @@ CREATE TABLE IF NOT EXISTS ai_history(
 """
 
 
+
+BRAIN_SCHEMA = """
+CREATE TABLE IF NOT EXISTS brain_items(
+ id INTEGER PRIMARY KEY, profile TEXT NOT NULL CHECK(profile IN ('n','m')),
+ kind TEXT NOT NULL CHECK(kind IN ('memory','project','interest','goal')),
+ title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'active',
+ created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_brain_items_profile ON brain_items(profile,kind,status);
+CREATE TABLE IF NOT EXISTS brain_papers(
+ id INTEGER PRIMARY KEY, profile TEXT NOT NULL CHECK(profile IN ('n','m')),
+ source_id TEXT NOT NULL, title TEXT NOT NULL, authors TEXT NOT NULL DEFAULT '',
+ summary TEXT NOT NULL DEFAULT '', url TEXT NOT NULL, published_at TEXT NOT NULL DEFAULT '',
+ category TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'saved',
+ added_at TEXT NOT NULL, UNIQUE(profile,source_id));
+CREATE INDEX IF NOT EXISTS idx_brain_papers_profile ON brain_papers(profile,status);
+CREATE TABLE IF NOT EXISTS brain_briefs(
+ id INTEGER PRIMARY KEY, profile TEXT NOT NULL CHECK(profile IN ('n','m')),
+ brief_date TEXT NOT NULL, content_json TEXT NOT NULL, created_at TEXT NOT NULL,
+ UNIQUE(profile,brief_date));
+"""
+
+
 def now() -> datetime:
     return datetime.now(get_settings().tz)
 
