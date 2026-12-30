@@ -1,0 +1,10 @@
+[Unit]
+Description=Generate Inferno N and M Brain morning briefings
+
+[Service]
+Type=oneshot
+User=@USER@
+WorkingDirectory=@DIR@
+ExecStart=@DIR@/.venv/bin/python @DIR@/scripts/daily_brief.py
+NoNewPrivileges=true
+PrivateTmp=true
