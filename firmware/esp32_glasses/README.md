@@ -37,7 +37,7 @@ Never commit `secrets.h`.
 
 ## Server connection
 
-The firmware uses the existing Inferno HTTP endpoint:
+The firmware uses the existing Inferno HTTP endpoint. Its bearer token identifies which personal profile the device belongs to:
 
 - `GET /device/screen`
 - Header: `Authorization: Bearer DEVICE_TOKEN`
@@ -54,7 +54,7 @@ The supplied `ca_cert.h` is used for TLS verification. Use a trusted certificate
 
 Open Arduino IDE Serial Monitor at **115200 baud**, then press RESET. The firmware prints the configured server URL (never the token), Wi-Fi connection attempts, local IP, HTTP status, TLS/transport errors, authentication hints, and JSON parsing results. If no serial text appears, confirm **USB CDC On Boot = Enabled**, select the ESP32-C3 USB CDC COM port, close other serial terminals, reopen Serial Monitor after upload, and press RESET. Close Serial Monitor before uploading.
 
-For Funnel mode, the device host must be the exact Tailscale DNS name only (no `https://`), port `8443`, and `USE_TLS 1`; run `tailscale funnel --bg --https=8443 8001` on Windows. The device service must be running in WSL on `127.0.0.1:8001`. For LAN mode, use the laptop IPv4 address, port `8001`, and `USE_TLS 0`; the Windows port proxy/firewall must forward TCP 8001 to WSL. `DEVICE_TOKEN` in `secrets.h` must exactly match `DEVICE_TOKEN` in the server `.env` and be at least 24 characters. Test the device endpoint from another device/browser only if it can reach that same host: `/device/health` should return `{"status":"ok"}`; `/device/screen` requires the bearer token.
+For Funnel mode, the device host must be the exact Tailscale DNS name only (no `https://`), port `8443`, and `USE_TLS 1`; run `tailscale funnel --bg --https=8443 8001` on Windows. The device service must be running in WSL on `127.0.0.1:8001`. For LAN mode, use the laptop IPv4 address, port `8001`, and `USE_TLS 0`; the Windows port proxy/firewall must forward TCP 8001 to WSL. `DEVICE_TOKEN` in `secrets.h` must match one server credential and be at least 24 characters. For N use `DEVICE_TOKEN_N` in the server `.env`; for M use `DEVICE_TOKEN_M`. The older `DEVICE_TOKEN` remains a fallback and is assigned to N. Each person's ESP32 should be flashed with their own token so the device API can resolve the correct profile automatically. Test the device endpoint from another device/browser only if it can reach that same host: `/device/health` should return `{"status":"ok"}`; `/device/screen` requires the bearer token.
 
 ## Controls and behavior
 
