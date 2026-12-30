@@ -27,17 +27,17 @@ def add_course(code: str, name: str = "") -> dict:
 
 
 def add_task(title: str, course_code: str | None = None, due_iso: str | None = None,
-             details: str = "", actor: str = "api") -> dict:
+             details: str = "", actor: str = "api", profile: str = "n") -> dict:
     cid = course_id(course_code) if course_code else None
     due = apple_cal.parse_dt(due_iso).isoformat(timespec="seconds") if due_iso else None
-    tid = db.execute("INSERT INTO tasks(course_id,title,details,due_at,created_at) VALUES(?,?,?,?,?)",
-                     (cid, title.strip(), details, due, db.now_iso()))
-    db.log_action("add_task", {"title": title, "course": course_code, "due": due}, {"id": tid}, actor)
+    tid = db.execute("INSERT INTO tasks(course_id,title,details,due_at,created_at,profile) VALUES(?,?,?,?,?,?)",
+                     (cid, title.strip(), details, due, db.now_iso(), profile)
+    db.log_action("add_task", {"title": title, "course": course_code, "due": due, "profile": profile}, {"id": tid}, actor)
     return {"id": tid, "title": title.strip(), "course": course_code, "due_at": due}
 
 
-def list_tasks(course_code: str | None = None, include_done: bool = False) -> list[dict]:
-    where, args = [], []
+def list_tasks(course_code: str | None = None, include_done: bool = False, profile: str = "n") -> list[dict]:
+    where, args = ["t.profile=?"], [profile]
     if not include_done:
         where.append("t.done_at IS NULL")
     if course_code:
@@ -50,12 +50,12 @@ def list_tasks(course_code: str | None = None, include_done: bool = False) -> li
     return db.query(sql + " ORDER BY t.due_at IS NULL, t.due_at, t.id LIMIT 200", tuple(args))
 
 
-def complete_task(task_id: int, actor: str = "api") -> dict:
+def complete_task(task_id: int, actor: str = "api", profile: str = "n") -> dict:
     with db.get_conn() as c:
-        changed = c.execute("UPDATE tasks SET done_at=? WHERE id=? AND done_at IS NULL",
-                            (db.now_iso(), task_id)).rowcount
+        changed = c.execute("UPDATE tasks SET done_at=? WHERE id=? AND profile=? AND done_at IS NULL",
+                            (db.now_iso(), task_id, profile)).rowcount
     if not changed:
-        raise AppError(404, "task_not_found", f"No open task with id {task_id}")
+        raise AppError(404, "task_not_found", f"No open task with id {task_id} in profile {profile}")
     db.log_action("complete_task", {"id": task_id}, {"ok": True}, actor)
     return {"ok": True, "id": task_id}
 
@@ -67,13 +67,13 @@ def add_note(course_code: str, body: str, actor: str = "api") -> dict:
     return {"id": nid, "course": course_code, "body": body.strip()}
 
 
-def course_summary(course_code: str) -> dict:
+def course_summary(course_code: str, profile: str = "n") -> dict:
     cid = course_id(course_code)
     return {
         "course": db.query("SELECT * FROM courses WHERE id=?", (cid,))[0],
-        "open_tasks": list_tasks(course_code),
-        "recently_done": db.query("SELECT title,done_at FROM tasks WHERE course_id=? AND done_at IS NOT NULL "
-                                  "ORDER BY done_at DESC LIMIT 5", (cid,)),
+        "open_tasks": list_tasks(course_code, profile=profile),
+        "recently_done": db.query("SELECT title,done_at FROM tasks WHERE course_id=? AND profile=? AND done_at IS NOT NULL "
+                                  "ORDER BY done_at DESC LIMIT 5", (cid, profile)),
         "notes": db.query("SELECT body,created_at FROM course_notes WHERE course_id=? "
                           "ORDER BY id DESC LIMIT 20", (cid,)),
         "weekly_blocks": db.query("SELECT weekday,start_time,end_time,kind,location FROM schedule_blocks "
