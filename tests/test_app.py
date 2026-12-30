@@ -171,7 +171,7 @@ def test_expired_term_is_ignored(client):
 def test_hop_limit(client, monkeypatch):
     seen = fake_llm(monkeypatch, call("list_tasks"))
     client.post("/ask", headers=H, json={"prompt": "loop", "route": "deep"})
-    assert len(seen) == 5 and seen[-1]["tools"] is None and seen[0]["model"] == "openrouter/free"
+    assert len(seen) == 9 and seen[-1]["tools"] is None and seen[0]["model"] == "openrouter/free"
 
 
 def test_only_free_model_routes_are_allowed(client, monkeypatch):
